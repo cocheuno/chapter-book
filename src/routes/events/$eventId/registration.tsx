@@ -199,6 +199,7 @@ function RegistrationInner() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [spamCheck, setSpamCheck] = useState<"verify" | "skip" | "misconfigured">("skip");
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  const [origin, setOrigin] = useState("");
   const [agreements, setAgreements] = useState<AgreementDraft[]>(
     AGREEMENTS.map((item) => ({ kind: item.kind, label: item.label, html: "", createdAt: null })),
   );
@@ -248,6 +249,10 @@ function RegistrationInner() {
     if (!ready || !label) return;
     rememberVisit({ kind: "event", id: eventId, label, href: `/events/${eventId}` });
   }, [ready, title, eventId]);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   async function run(work: () => Promise<unknown>) {
     setBusy(true);
@@ -382,6 +387,15 @@ function RegistrationInner() {
             <p className="text-sm text-ink-soft">
               The GoDaddy card still uses the conference's Register link field. Change that field to this address if you
               want it there too.
+            </p>
+          </>
+        ) : null}
+        {publicSlug && origin ? (
+          <>
+            <p className="text-sm text-ink-soft">After payment, Stripe should send people back to:</p>
+            <p className="font-mono text-sm break-all">{`${origin}/p/${publicSlug}/paid`}</p>
+            <p className="text-sm text-ink-soft">
+              In Stripe, edit each paid ticket's Payment Link: under After payment, choose Don't show confirmation page and paste this address.
             </p>
           </>
         ) : null}

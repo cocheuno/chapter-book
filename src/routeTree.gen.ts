@@ -43,6 +43,7 @@ import { Route as EventsEventIdRegistrationsRouteImport } from './routes/events/
 import { Route as EventsEventIdReportRouteImport } from './routes/events/$eventId/report'
 import { Route as PSlugIndexRouteImport } from './routes/p/$slug/index'
 import { Route as PSlugCalendarDoticsRouteImport } from './routes/p/$slug/calendar[.]ics'
+import { Route as PSlugPaidRouteImport } from './routes/p/$slug/paid'
 import { Route as PSlugRegisterRouteImport } from './routes/p/$slug/register'
 import { Route as PSlugSpeakersSpeakerRouteImport } from './routes/p/$slug/speakers/$speaker'
 
@@ -218,6 +219,11 @@ const PSlugCalendarDoticsRoute = PSlugCalendarDoticsRouteImport.update({
   path: '/calendar.ics',
   getParentRoute: () => PSlugRoute,
 } as any)
+const PSlugPaidRoute = PSlugPaidRouteImport.update({
+  id: '/paid',
+  path: '/paid',
+  getParentRoute: () => PSlugRoute,
+} as any)
 const PSlugRegisterRoute = PSlugRegisterRouteImport.update({
   id: '/register',
   path: '/register',
@@ -262,6 +268,7 @@ export interface FileRoutesByFullPath {
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
+  '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
@@ -299,6 +306,7 @@ export interface FileRoutesByTo {
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
+  '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
   '/events/$eventId': typeof EventsEventIdIndexRoute
   '/p/$slug': typeof PSlugIndexRoute
@@ -338,6 +346,7 @@ export interface FileRoutesById {
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
+  '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
@@ -378,6 +387,7 @@ export interface FileRouteTypes {
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
     | '/p/$slug/calendar.ics'
+    | '/p/$slug/paid'
     | '/p/$slug/register'
     | '/events/$eventId/'
     | '/p/$slug/'
@@ -415,6 +425,7 @@ export interface FileRouteTypes {
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
     | '/p/$slug/calendar.ics'
+    | '/p/$slug/paid'
     | '/p/$slug/register'
     | '/events/$eventId'
     | '/p/$slug'
@@ -453,6 +464,7 @@ export interface FileRouteTypes {
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
     | '/p/$slug/calendar.ics'
+    | '/p/$slug/paid'
     | '/p/$slug/register'
     | '/events/$eventId/'
     | '/p/$slug/'
@@ -734,6 +746,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PSlugCalendarDoticsRouteImport
       parentRoute: typeof PSlugRoute
     }
+    '/p/$slug/paid': {
+      id: '/p/$slug/paid'
+      path: '/paid'
+      fullPath: '/p/$slug/paid'
+      preLoaderRoute: typeof PSlugPaidRouteImport
+      parentRoute: typeof PSlugRoute
+    }
     '/p/$slug/register': {
       id: '/p/$slug/register'
       path: '/register'
@@ -753,6 +772,7 @@ declare module '@tanstack/react-router' {
 
 interface PSlugRouteChildren {
   PSlugCalendarDoticsRoute: typeof PSlugCalendarDoticsRoute
+  PSlugPaidRoute: typeof PSlugPaidRoute
   PSlugRegisterRoute: typeof PSlugRegisterRoute
   PSlugIndexRoute: typeof PSlugIndexRoute
   PSlugSpeakersSpeakerRoute: typeof PSlugSpeakersSpeakerRoute
@@ -760,6 +780,7 @@ interface PSlugRouteChildren {
 
 const PSlugRouteChildren: PSlugRouteChildren = {
   PSlugCalendarDoticsRoute: PSlugCalendarDoticsRoute,
+  PSlugPaidRoute: PSlugPaidRoute,
   PSlugRegisterRoute: PSlugRegisterRoute,
   PSlugIndexRoute: PSlugIndexRoute,
   PSlugSpeakersSpeakerRoute: PSlugSpeakersSpeakerRoute,

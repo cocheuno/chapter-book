@@ -10,6 +10,8 @@ Each paid ticket needs a Stripe Payment Link whose price equals the price in the
 
 Prove the path once, with a chapter card: buy one ticket, find the payment in Stripe, press Mark paid in the book, then refund it in Stripe and cancel it on the desk. After that, an admin may turn registration on for the event. The host flag `BOOK_REGISTRATION` must already be `on` on Production, and both spam-check keys must be set.
 
+In Stripe, edit each paid ticket's Payment Link: under After payment, choose Don't show confirmation page and enter the return address shown on the event's Registration setup page (<your site>/p/<event page>/paid). After paying, the buyer comes back to their registration page, which thanks them and says the payment will be recorded. Editing the link keeps its address, so the ticket in the book does not change.
+
 ## Every day while registration is open
 
 In Stripe, open Payments. For each new payment, find the registration code. The Payment Link carries it as `client_reference_id`.

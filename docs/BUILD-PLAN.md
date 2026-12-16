@@ -201,7 +201,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 86 | Security updates within the current version ranges | — | Done (PR 67) | |
 | 87 | Better Auth 1.7 upgrade (sign-in library) | 86 | Done (PR 68) | |
 | 88 | Colour theme for a conference page | 84 | Done (PR 69) | |
-| 89 | A photo is deleted only when nothing uses it | 88 | | |
+| 89 | A photo is deleted only when nothing uses it | 88 | Done (PR 70) | |
+| 90 | Return from Stripe after payment | 82 | | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -910,6 +911,12 @@ An editor sets a colour theme on a conference page: parchment (today's colours),
 A picture file is removed only when no shelf item, session, or speaker in the chapter still uses it. Removing a session that shares a photo with a speaker leaves the file. A photo that nothing uses is deleted. A missing file is shown as no photo: the conference page and its speaker pages use the initials placeholder, and the editor says to upload the photo again. The stored id is left as it is on read, and a missing file is not restored.
 
 **Done when:** a photo shared by a session and a speaker stays when the session is removed; a photo with no remaining use is deleted; a missing file shows as no photo on the conference page and its speaker pages; the editor shows "Photo missing — upload it again."
+
+### WP-90 Return from Stripe after payment
+
+Clicking Pay stores the registration's manage token in that browser for up to 24 hours. A fixed return page sends the buyer back to that registration. The Payment Link keeps its address, and nothing is written on the server.
+
+**Done when:** after Pay, opening /p/<slug>/paid in the same browser lands on /r/<token>?paid=1, which shows the thank-you notice and only the small "Payment didn't go through?" link; opening that return page with nothing stored, or with a stored value older than 24 hours or malformed, shows the thank-you page with "Back to the event page" and removes the stored key; without ?paid=1 the manage page, the register page, and every other public page look as they do today and the Pay links still go to the same Stripe URL; the Registration setup page shows the return address; there is no migration and no server write.
 
 ---
 

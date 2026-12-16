@@ -17,6 +17,8 @@ import {
   type LodgingKey,
 } from "@/lib/payments/registration-details";
 import { MAX_ATTENDEES } from "@/lib/payments/registration-rules";
+import { manageTokenFromUrl } from "@/lib/payments/pay-return";
+import { rememberPayReturn } from "@/lib/payments/pay-return-browser";
 import { formatCents } from "@/lib/payments/pricing";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
@@ -907,6 +909,10 @@ function RegisterPage() {
             <>
               <a
                 href={confirmation.payUrl}
+                onClick={() => {
+                  const t = manageTokenFromUrl(confirmation.manageUrl);
+                  if (t) rememberPayReturn(t);
+                }}
                 className="inline-flex min-h-11 items-center justify-center rounded-md bg-bronze px-4 text-sm font-medium text-bronze-fg"
               >
                 Pay {formatCents(confirmation.totalCents)} now
