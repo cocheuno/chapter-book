@@ -55,4 +55,37 @@ describe("brokerSignInEnabled", () => {
       false,
     );
   });
+
+  it("returns true on a hosted app only when the flag is on", () => {
+    assert.equal(brokerSignInEnabled({ authConfigured: true, hosted: true }), false);
+    assert.equal(
+      brokerSignInEnabled({ authConfigured: true, hosted: true, betterAuthUrl: "  ", flag: "true" }),
+      false,
+    );
+    assert.equal(
+      brokerSignInEnabled({
+        authConfigured: true,
+        hosted: true,
+        betterAuthUrl: "https://chapter.example",
+        flag: " ON ",
+      }),
+      true,
+    );
+    assert.equal(
+      brokerSignInEnabled({ authConfigured: false, hosted: true, flag: "on" }),
+      false,
+    );
+  });
+
+  it("keeps today's behaviour when hosted is false", () => {
+    assert.equal(brokerSignInEnabled({ authConfigured: true, hosted: false }), true);
+    assert.equal(
+      brokerSignInEnabled({
+        authConfigured: true,
+        hosted: false,
+        betterAuthUrl: "https://chapter.example",
+      }),
+      false,
+    );
+  });
 });

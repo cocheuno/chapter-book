@@ -48,7 +48,7 @@ Code changes must not change the chapter's current data, or what the public webs
 
 **Database changes**
 
-- Add a new numbered file in `migrations/`. The next number is `0019`; check the highest existing number first.
+- Add a new numbered file in `migrations/`. Check the highest existing number and use the next one.
 - Idempotent: `create table if not exists`, `add column if not exists`. PGLite-safe: no extensions. Never edit a migration that already exists.
 - **Additive only (Rule 1).** No `update`, `delete`, `drop`, `truncate`, or `rename` in a migration.
 - Ids are text from `nid()` (`src/lib/crm/ids.ts`).
@@ -202,7 +202,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 87 | Better Auth 1.7 upgrade (sign-in library) | 86 | Done (PR 68) | |
 | 88 | Colour theme for a conference page | 84 | Done (PR 69) | |
 | 89 | A photo is deleted only when nothing uses it | 88 | Done (PR 70) | |
-| 90 | Return from Stripe after payment | 82 | | |
+| 90 | Return from Stripe after payment | 82 | Done (PR 71) | |
+| 91 | Close the preview sign-in doors on the hosted app | 90 | | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -917,6 +918,12 @@ A picture file is removed only when no shelf item, session, or speaker in the ch
 Clicking Pay stores the registration's manage token in that browser for up to 24 hours. A fixed return page sends the buyer back to that registration. The Payment Link keeps its address, and nothing is written on the server.
 
 **Done when:** after Pay, opening /p/<slug>/paid in the same browser lands on /r/<token>?paid=1, which shows the thank-you notice and only the small "Payment didn't go through?" link; opening that return page with nothing stored, or with a stored value older than 24 hours or malformed, shows the thank-you page with "Back to the event page" and removes the stored key; without ?paid=1 the manage page, the register page, and every other public page look as they do today and the Pay links still go to the same Stripe URL; the Registration setup page shows the return address; there is no migration and no server write.
+
+### WP-91 Close the preview sign-in doors on the hosted app
+
+On a hosted app (`VERCEL_ENV` or `BETTER_AUTH_URL` is set), bearer tokens and gate identity stay unloaded, and broker sign-in stays off unless its flag is `on`. Production trusts only its own origin. A preview build clears sign-in sessions in its own copy. An admin can sign everyone out. The workspace and a local machine stay as they are.
+
+**Done when:** a hosted request cannot sign in with a bearer token or a gate header; production will not send a password reset to another site; a preview build empties its own session and verification tables and a production build does not; an admin can sign everyone out and an editor cannot; a build missing a required variable fails and names it; there is no migration.
 
 ---
 

@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   operator_restored: { label: "Operator restored", group: "operators" },
   reset_link_created: { label: "Reset link created", group: "operators" },
   account_removed: { label: "Account removed", group: "operators" },
+  sessions_revoked: { label: "Sessions revoked", group: "operators" },
   password_reset_used: { label: "Password reset used", group: "operators" },
   site_item_created: { label: "Website item created", group: "website" },
   site_item_published: { label: "Website item published", group: "website" },
@@ -126,6 +127,9 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
     case "operator_restored":
     case "reset_link_created":
     case "account_removed":
+      return text(row.email);
+    case "sessions_revoked":
+      return `${Number(row.count ?? 0)} sessions`;
     case "email_added":
     case "email_removed":
       return text(row.email);

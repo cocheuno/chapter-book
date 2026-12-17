@@ -1,7 +1,7 @@
 /**
- * Response headers for deployed Chapter Book and the workspace preview.
- * A set BETTER_AUTH_URL means Vercel. The workspace preview leaves it blank
- * and shows the app in an iframe, so framing headers stay off there.
+ * Response headers for a hosted app and the workspace preview.
+ * Hosted means VERCEL_ENV or BETTER_AUTH_URL is set. The workspace preview
+ * leaves both blank and shows the app in an iframe, so framing headers stay off there.
  */
 
 const ALWAYS_SECURITY_HEADERS: readonly (readonly [string, string])[] = [
@@ -20,16 +20,14 @@ const DEPLOYED_SECURITY_HEADERS: readonly (readonly [string, string])[] = [
   ["Content-Security-Policy-Report-Only", SECURITY_CSP_REPORT_ONLY],
 ];
 
-export function securityHeaderEntries(
-  betterAuthUrl: string | undefined,
-): readonly (readonly [string, string])[] {
-  if ((betterAuthUrl ?? "").trim() === "") return ALWAYS_SECURITY_HEADERS;
+export function securityHeaderEntries(hosted: boolean): readonly (readonly [string, string])[] {
+  if (!hosted) return ALWAYS_SECURITY_HEADERS;
   return [...ALWAYS_SECURITY_HEADERS, ...DEPLOYED_SECURITY_HEADERS];
 }
 
 /** Add security headers that are not already set. */
-export function applySecurityHeaders(headers: Headers, betterAuthUrl: string | undefined): void {
-  for (const [name, value] of securityHeaderEntries(betterAuthUrl)) {
+export function applySecurityHeaders(headers: Headers, hosted: boolean): void {
+  for (const [name, value] of securityHeaderEntries(hosted)) {
     if (!headers.has(name)) headers.set(name, value);
   }
 }

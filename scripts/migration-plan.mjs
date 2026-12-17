@@ -121,6 +121,16 @@ export function shouldMigrate(input) {
 }
 
 /**
+ * Clear sign-in rows only on a Preview database this build was already allowed
+ * to open. Production, a skipped preview, and every other VERCEL_ENV stay false.
+ * @param {{ vercelEnv?: string, skipReason: string | null }} input
+ * @returns {boolean}
+ */
+export function shouldScrubPreviewSessions(input) {
+  return input.vercelEnv === "preview" && input.skipReason === null;
+}
+
+/**
  * Build log line: the Neon endpoint id (or, off Neon, the hostname) and
  * VERCEL_ENV. Never the user, password, or query string.
  * @param {{ databaseUrl: string, vercelEnv?: string }} input

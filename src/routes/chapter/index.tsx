@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ConfirmRemove } from "@/components/confirm-remove";
 import { Gated } from "@/components/gate";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -14,6 +15,7 @@ import {
   revokeInvite,
   setOperatorDisabled,
   setOperatorRole,
+  signOutEveryone,
 } from "@/lib/crm/operators";
 import { LIST_KEYS } from "@/lib/crm/lists";
 import { useEffect, useState } from "react";
@@ -331,6 +333,25 @@ function ChapterInner() {
             </ul>
           </div>
         )}
+        {isAdmin ? (
+          <ConfirmRemove
+            title="everyone"
+            triggerLabel="Sign out everyone"
+            triggerClassName="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-paper-2"
+            heading="Sign out everyone?"
+            description="Everyone, including you, will have to sign in again. Signed-in browsers may keep working for up to 5 minutes."
+            cancelLabel="Cancel"
+            confirmLabel="Sign out everyone"
+            onConfirm={async () => {
+              try {
+                await signOutEveryone({ data: {} });
+                window.location.assign("/login");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not sign everyone out");
+              }
+            }}
+          />
+        ) : null}
       </section>
 
       <form

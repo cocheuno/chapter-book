@@ -19,6 +19,7 @@ import {
   pendingMigrations,
   sameNeonEndpoint,
   shouldMigrate,
+  shouldScrubPreviewSessions,
 } from "./migration-plan.mjs";
 import { projectRoot } from "./with-app-env.mjs";
 
@@ -233,4 +234,33 @@ test("the copy check reads both files and catches an edit", () => {
   writeFileSync(join(root, "migrations", AUTH_MIGRATION), "create table t (x int);\n");
   const drifted = authSchemaCopy(root);
   assert.notEqual(drifted.copy, drifted.source);
+});
+
+test("shouldScrubPreviewSessions is true only for an allowed preview", () => {
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: "preview", skipReason: null }), true);
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: "production", skipReason: null }), false);
+  assert.equal(
+    shouldScrubPreviewSessions({
+      vercelEnv: "preview",
+      skipReason: migrateSkipReason(preview({ allowPreviewMigrations: undefined })),
+    }),
+    false,
+  );
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: "preview", skipReason: "skipped" }), false);
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: undefined, skipReason: null }), false);
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: "development", skipReason: null }), false);
+  assert.equal(shouldScrubPreviewSessions({ vercelEnv: "Preview", skipReason: null }), false);
+});
+
+test("migrate clears preview sessions after the nothing-to-do return", () => {
+  const source = readFileSync(join(projectRoot(), "scripts", "migrate.mjs"), "utf8");
+  const nothing = source.indexOf('console.log("[migrate] no migrations — nothing to do.");');
+  const scrub = source.indexOf("await scrubPreviewIfNeeded();", nothing);
+  const ret = source.indexOf("return;", scrub);
+  assert.ok(nothing > 0);
+  assert.ok(scrub > nothing);
+  assert.ok(ret > scrub);
+  assert.match(source, /DELETE FROM "session"/);
+  assert.match(source, /DELETE FROM verification/);
+  assert.equal(source.includes("shouldScrubPreviewSessions"), true);
 });

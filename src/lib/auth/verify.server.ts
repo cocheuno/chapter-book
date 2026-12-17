@@ -1,5 +1,7 @@
 import { getRequest } from "@tanstack/react-start/server";
+import { env } from "../env.server";
 import { gateIdentityEnabled } from "./gate-identity.server";
+import { isHosted } from "./hosted-rules";
 import { auth, authConfigured } from "./server";
 
 /**
@@ -52,7 +54,8 @@ export type VerifiedUser = { id: string; email: string | null };
  * `bearerToken` is for the LIVE PREVIEW: the app runs in a partitioned iframe
  * whose cookies don't reach the server, so `authMiddleware` forwards the session
  * as a bearer token, which we present as `Authorization: Bearer …` (the `bearer`
- * plugin resolves it). When deployed no token is passed and the cookie is used.
+ * plugin resolves it). A hosted app ignores that argument and any Authorization
+ * header, so only the cookie can identify the user.
  */
 export async function getSessionUser(
   bearerToken?: string,
@@ -60,8 +63,12 @@ export async function getSessionUser(
   if (!authConfigured && !gateIdentityEnabled()) return null;
   const request = getRequest();
   if (!request) return null;
+  const hosted = isHosted({ vercelEnv: env("VERCEL_ENV"), betterAuthUrl: env("BETTER_AUTH_URL") });
   let headers = request.headers;
-  if (bearerToken) {
+  if (hosted) {
+    headers = new Headers(request.headers);
+    headers.delete("Authorization");
+  } else if (bearerToken) {
     headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${bearerToken}`);
   }

@@ -379,9 +379,18 @@ describe("gateIdentityFromHeaders", () => {
 
 describe("gateIdentityEnabled", () => {
   it("is enabled by default with no gate env vars", () => {
+    const vercelEnv = process.env.VERCEL_ENV;
+    const betterAuthUrl = process.env.BETTER_AUTH_URL;
     delete process.env.GROK_PROJECT_ID;
     delete process.env.GROK_GATE_ORIGIN;
-    assert.equal(gateIdentityEnabled(), true);
+    delete process.env.VERCEL_ENV;
+    delete process.env.BETTER_AUTH_URL;
+    try {
+      assert.equal(gateIdentityEnabled(), true);
+    } finally {
+      restoreEnv("VERCEL_ENV", vercelEnv);
+      restoreEnv("BETTER_AUTH_URL", betterAuthUrl);
+    }
   });
 
   it("is disabled when VITE_AUTH_ENABLED is false", () => {
@@ -392,7 +401,30 @@ describe("gateIdentityEnabled", () => {
       delete process.env.VITE_AUTH_ENABLED;
     }
   });
+
+  it("is disabled when the app is hosted, even if auth is enabled", () => {
+    const vercelEnv = process.env.VERCEL_ENV;
+    const betterAuthUrl = process.env.BETTER_AUTH_URL;
+    const authEnabled = process.env.VITE_AUTH_ENABLED;
+    delete process.env.VITE_AUTH_ENABLED;
+    process.env.VERCEL_ENV = "preview";
+    try {
+      assert.equal(gateIdentityEnabled(), false);
+      delete process.env.VERCEL_ENV;
+      process.env.BETTER_AUTH_URL = "https://chapter.example";
+      assert.equal(gateIdentityEnabled(), false);
+    } finally {
+      restoreEnv("VERCEL_ENV", vercelEnv);
+      restoreEnv("BETTER_AUTH_URL", betterAuthUrl);
+      restoreEnv("VITE_AUTH_ENABLED", authEnabled);
+    }
+  });
 });
+
+function restoreEnv(key: "VERCEL_ENV" | "BETTER_AUTH_URL" | "VITE_AUTH_ENABLED", value: string | undefined) {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
 
 describe("gateTokenAudience", () => {
   it("pins app:<id> when GROK_PROJECT_ID is set, even alongside GROK_GATE_ORIGIN", () => {

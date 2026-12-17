@@ -5,6 +5,7 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import { env, isWorkspacePreview } from "../env.server.ts";
+import { isHosted } from "./hosted-rules.ts";
 
 export const GATE_IDENTITY_HEADER = "x-grok-identity";
 export const GATE_JWKS_PATH = "/__gate/identity-key";
@@ -27,6 +28,7 @@ export type GateJwks = { keys: JWK[] };
 export type JwksFetch = (url: string) => Promise<GateJwks | null>;
 
 export function gateIdentityEnabled(): boolean {
+  if (isHosted({ vercelEnv: env("VERCEL_ENV"), betterAuthUrl: env("BETTER_AUTH_URL") })) return false;
   return env("VITE_AUTH_ENABLED") !== "false";
 }
 

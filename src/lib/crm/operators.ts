@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql } from "@/lib/db";
+import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { operatorDirectory } from "./handler-roles";
@@ -445,4 +445,26 @@ export const setOperatorDisabled = createServerFn({ method: "POST" })
       });
     }
     return { ok: true };
+  });
+
+/** Admin-only. Ends every sign-in. Browsers may keep a cached cookie for 5 minutes. */
+export const signOutEveryone = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({}).parse)
+  .handler(async ({ context }) => {
+    const m = await loadMember(context.userId);
+    assertAdmin(m.role);
+    return withTransaction(async (tx) => {
+      const removed = await tx<{ id: string }>`delete from "session" returning "id"`;
+      const count = removed.length;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "sessions_revoked",
+        entity: "chapter",
+        entityId: m.chapterId,
+        detail: { count },
+      });
+      return { count };
+    });
   });
