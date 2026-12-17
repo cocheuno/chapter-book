@@ -13,7 +13,6 @@ import { assertAdmin, assertEditor, loadMember } from "./member";
 import { paymentLinkError, priceChangeCheck } from "@/lib/payments/payment-link-rules";
 import { parsePriceCents } from "@/lib/payments/pricing";
 import { ticketPartsUnchanged } from "@/lib/payments/registration-desk";
-import { holdLapsed } from "@/lib/payments/registration-rules";
 import { spamModeNow } from "./registration-gate";
 
 type Sql = Awaited<ReturnType<typeof getSql>>;
@@ -402,25 +401,17 @@ export const removePart = createServerFn({ method: "POST" })
   });
 
 async function pendingHoldsForTicket(sql: Sql, chapterId: string, eventId: string, ticketTypeId: string) {
-  const rows = await sql<{ id: string; created_at: Date | string; hold_hours: number | string | null }>`
-    select distinct r.id, r.created_at, rp.hold_hours
+  const rows = await sql<{ id: string }>`
+    select distinct r.id
     from attendee_items ai
     join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${chapterId}
     join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-    left join registration_pages rp on rp.event_id = r.event_id and rp.chapter_id = r.chapter_id
     where ai.ticket_type_id = ${ticketTypeId}
       and r.chapter_id = ${chapterId}
       and r.event_id = ${eventId}
       and r.status = 'pending'
   `;
-  const now = new Date();
-  const ids = new Set<string>();
-  for (const row of rows) {
-    const raw = row.hold_hours;
-    const hours = raw == null || raw === "" ? null : Number(raw);
-    if (!holdLapsed(row.created_at, now, hours)) ids.add(row.id);
-  }
-  return ids.size;
+  return rows.length;
 }
 
 function ticketPaymentLink(cents: number, raw: string | null | undefined): string | null {

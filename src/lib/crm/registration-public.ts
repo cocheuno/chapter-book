@@ -50,7 +50,6 @@ import {
   type RegistrationCatalog,
 } from "@/lib/payments/registration-rules";
 import { latestGuardianText, writeOnlineConsent } from "./consent";
-import { expireLapsedHolds } from "./registration-desk";
 import { registrationInput } from "./registration-input";
 
 export { registrationInput };
@@ -847,8 +846,6 @@ export const createRegistration = createServerFn({ method: "POST" })
           select id from events where id = ${event.eventId} and chapter_id = ${chapterId} for update
         `;
         if (!locked[0]) throw new Error("Registration could not be completed. Please try again.");
-
-        await expireLapsedHolds(tx, { chapterId, eventId: event.eventId, actor: "public" });
 
         const repeated = duplicateAttendees(data.attendees);
         if (repeated) throw new Error(repeated);

@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   registration_marked_paid: { label: "Registration marked paid", group: "registration" },
   registration_refunded: { label: "Registration refunded", group: "registration" },
   registration_hold_expired: { label: "Registration hold expired", group: "registration" },
+  registration_review_cleared: { label: "Registration review cleared", group: "registration" },
   attendee_cancelled: { label: "Attendee cancelled", group: "registration" },
   attendee_renamed: { label: "Attendee renamed", group: "registration" },
   confirmation_viewed: { label: "Confirmation viewed", group: "registration" },
@@ -158,6 +159,7 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
     case "attendee_cancelled":
     case "confirmation_viewed":
     case "registration_hold_expired":
+    case "registration_review_cleared":
       return text(row.code);
     case "registration_marked_paid":
     case "registration_refunded":

@@ -61,6 +61,7 @@ describe("AUDIT_ACTIONS", () => {
       "registration_marked_paid",
       "registration_refunded",
       "registration_hold_expired",
+      "registration_review_cleared",
       "attendee_cancelled",
       "attendee_renamed",
       "confirmation_viewed",
@@ -191,6 +192,7 @@ describe("auditSummary", () => {
     );
     assert.equal(auditSummary("registration_changes_dismissed", { code: "R27-ABCD" }), "R27-ABCD");
     assert.equal(auditSummary("registration_hold_expired", { code: "R27-ABCD" }), "R27-ABCD");
+    assert.equal(auditSummary("registration_review_cleared", { code: "R27-ABCD" }), "R27-ABCD");
     assert.equal(
       auditSummary("person_filled_from_registration", { code: "R27-ABCD", fields: ["city", "phone"] }),
       "R27-ABCD: city, phone",
