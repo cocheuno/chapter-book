@@ -57,8 +57,8 @@ describe("manageTokenFromUrl", () => {
 
 describe("paidSearch", () => {
   it("keeps paid=1 from a string or a number and drops anything else", () => {
-    assert.deepEqual(paidSearch({ paid: "1" }), { paid: "1" });
-    assert.deepEqual(paidSearch({ paid: 1 }), { paid: "1" });
+    assert.deepEqual(paidSearch({ paid: "1" }), { paid: 1 });
+    assert.deepEqual(paidSearch({ paid: 1 }), { paid: 1 });
     assert.deepEqual(paidSearch({ paid: "yes" }), {});
     assert.deepEqual(paidSearch({ paid: 2 }), {});
     assert.deepEqual(paidSearch({}), {});

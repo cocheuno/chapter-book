@@ -38,31 +38,41 @@ function ManageRegistration() {
   const cancelled = page.status === "cancelled";
   const refunded = page.status === "refunded" || page.status === "partly_refunded";
   const pending = page.status === "pending";
-  const showThanks = paid === "1" && pending && !page.holdLapsed && Boolean(page.payUrl);
-  const heading = cancelled
-    ? "This registration was cancelled."
-    : refunded
-      ? "Refunded"
-      : pending
-        ? "Awaiting payment"
-        : "You're registered.";
+  const showThanks = paid === 1 && pending && !page.holdLapsed && Boolean(page.payUrl);
+  const heading = showThanks
+    ? "Thank you for your payment."
+    : cancelled
+      ? "This registration was cancelled."
+      : refunded
+        ? "Refunded"
+        : pending
+          ? "Awaiting payment"
+          : "You're registered.";
   return (
     <main className="min-h-dvh bg-paper px-4 py-10 text-ink">
       <div className="mx-auto max-w-3xl space-y-6">
         {page.public_title ? <p className="font-display text-xl">{page.public_title}</p> : null}
-        <p className="text-sm text-muted">{paymentStateLabel(page.status)}</p>
+        <p className="text-sm text-muted">{showThanks ? "Payment being recorded" : paymentStateLabel(page.status)}</p>
         <h1 className="font-display text-4xl">{heading}</h1>
         <p className="font-display text-5xl tracking-wide">{page.code}</p>
         {page.holdLapsed ? (
           <p>This registration was not paid in time, so its place was released. Contact the chapter if you already paid.</p>
         ) : showThanks && page.payUrl ? (
-          <a
-            href={page.payUrl}
-            onClick={() => rememberPayReturn(token)}
-            className="text-sm text-bronze underline-offset-2 hover:underline"
-          >
-            Payment didn't go through? Pay {formatCents(page.totalCents)} now
-          </a>
+          <div className="space-y-3">
+            <div role="status" className="rounded-xl border border-line bg-surface p-4">
+              <p className="font-medium">Stripe has your payment.</p>
+              <p>
+                The chapter records payments by hand. This page will say Paid once your payment is recorded. You don't need to pay again.
+              </p>
+            </div>
+            <a
+              href={page.payUrl}
+              onClick={() => rememberPayReturn(token)}
+              className="text-sm text-bronze underline-offset-2 hover:underline"
+            >
+              Payment didn't go through? Pay {formatCents(page.totalCents)} now
+            </a>
+          </div>
         ) : pending && page.payUrl ? (
           <div className="space-y-3">
             <a
@@ -73,14 +83,6 @@ function ManageRegistration() {
               Pay {formatCents(page.totalCents)} now
             </a>
             <p>Your place is held, but registration is complete only when payment is received.</p>
-          </div>
-        ) : null}
-        {showThanks ? (
-          <div role="status" className="rounded-xl border border-line bg-surface p-4">
-            <p className="font-medium">Thank you. Stripe has your payment.</p>
-            <p>
-              The chapter records payments by hand. This page will say Paid once your payment is recorded. You don't need to pay again.
-            </p>
           </div>
         ) : null}
         <div className="space-y-1">

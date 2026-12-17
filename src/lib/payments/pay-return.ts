@@ -1,4 +1,4 @@
-/** Browser memory for the registration a buyer was paying. No storage and no server. */
+/** Remembers, in the buyer's browser only, which registration they were paying. Nothing is written on the server. */
 
 export const PAY_RETURN_KEY = "scs-pay-return";
 
@@ -36,7 +36,7 @@ export function manageTokenFromUrl(url: string): string | null {
   return MANAGE_TOKEN.exec(url)?.[1] ?? null;
 }
 
-export function paidSearch(search: Record<string, unknown>): { paid?: "1" } {
-  if (search.paid === "1" || search.paid === 1) return { paid: "1" };
+export function paidSearch(search: Record<string, unknown>): { paid?: 1 } {
+  if (search.paid === 1 || search.paid === "1") return { paid: 1 };
   return {};
 }
