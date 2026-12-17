@@ -16,9 +16,10 @@
  * Local builds (VERCEL_ENV unset) still migrate when DATABASE_URL is set.
  *
  * After a successful run, a Preview database this check has already proved is
- * not production has its session and verification rows deleted. The
- * "no migrations — nothing to do" return still does that. No other value of
- * VERCEL_ENV deletes those rows.
+ * not production has its session and verification rows deleted, and its
+ * two-step sign-in rows and sign-in limit rows deleted, with every user's
+ * two-step sign-in turned off. The "no migrations — nothing to do" return
+ * still does that. No other value of VERCEL_ENV deletes those rows.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -55,9 +56,12 @@ async function clearPreviewSignIns(client) {
   try {
     const sessions = await client.query('DELETE FROM "session"');
     const verifications = await client.query("DELETE FROM verification");
+    const factors = await client.query('DELETE FROM "twoFactor"');
+    const limits = await client.query('DELETE FROM "rateLimit"');
+    const users = await client.query('UPDATE "user" SET "twoFactorEnabled" = false');
     await client.query("COMMIT");
     console.log(
-      `[migrate] preview sign-in rows cleared: session ${sessions.rowCount ?? 0}, verification ${verifications.rowCount ?? 0}`,
+      `[migrate] preview sign-in rows cleared: session ${sessions.rowCount ?? 0}, verification ${verifications.rowCount ?? 0}, twoFactor ${factors.rowCount ?? 0}, rateLimit ${limits.rowCount ?? 0}, twoFactorEnabled ${users.rowCount ?? 0}`,
     );
   } catch (err) {
     try {

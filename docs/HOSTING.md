@@ -18,7 +18,7 @@ The database variables come from Vercel's Neon integration; the others are typed
 | Name | Value |
 | --- | --- |
 | `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`, `PG*`, `POSTGRES_*`) | **Set by the Neon integration** (Vercel → **Storage**). Not typed or edited by hand |
-| `BETTER_AUTH_SECRET` | Long random string (32+ bytes). Not the database password. |
+| `BETTER_AUTH_SECRET` | Long random string (32+ bytes). Not the database password. Changing it makes every setup key unreadable, so everyone must enroll in two-step sign-in again. |
 | `BETTER_AUTH_URL` | Public origin, currently `https://chapter-book-beryl.vercel.app` (no trailing slash) |
 | `PUBLIC_ORIGIN` | **Production and Preview:** the public address of the book, now `https://chapter-book-beryl.vercel.app` (no trailing slash). Used for canonical links and share-card images. Falls back to `BETTER_AUTH_URL`. |
 | `VITE_AUTH_ENABLED` | `true` |
@@ -29,6 +29,7 @@ The database variables come from Vercel's Neon integration; the others are typed
 | `BOOK_REGISTRATION` | `on` opens in-book registration on this deployment; an admin still turns it on per event. Unset or any other value keeps the register, consent and pay links closed. Set it on Production only when the chapter is ready (see PAYMENTS-RUNBOOK.md). |
 | `BROKER_SIGNIN` | Leave unset on Vercel (Production and Preview). Grok's Google/X sign-in service then stays off on a hosted app. Set to `on` only for a deployment that must use it. |
 | `CSP_MODE` | Leave unset. The content security policy is enforced. Set to `report` to send it as report-only without a code change. |
+| `REQUIRE_TWO_FACTOR` | `on` requires every admin to set up two-step sign-in before using the book. `off` does not. Blank requires it only when `VERCEL_ENV` is `production`. Editors and viewers are never required to set it up. |
 | `TURNSTILE_SITE_KEY` | **Production:** the real widget's site key. **Preview:** Cloudflare's test key `1x00000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
 | `TURNSTILE_SECRET_KEY` | **Production:** the real widget's secret key. **Preview:** Cloudflare's test key `1x0000000000000000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
 
@@ -50,7 +51,18 @@ Leave each value blank on Production and Preview.
 
 An admin opens Chapter and presses **Sign out everyone**. Everyone, including that admin, has to sign in again. A browser that is already signed in may keep working for up to 5 minutes. The activity log records `sessions_revoked` and the number of sessions removed.
 
-Each Preview build clears the sign-in sessions in its own copy, so reviewers sign in again on every Preview. A production build never deletes those rows. The clear runs only after the preview database check has already shown the database is not production. A preview that skips migrations does not clear sessions. The "no migrations — nothing to do" path still clears them when that check allowed the database.
+Each Preview build clears the sign-in sessions in its own copy, so reviewers sign in again on every Preview. The same clear deletes every two-step sign-in row and every sign-in limit row, and sets two-step sign-in off for every user, because a Preview copy has its own `BETTER_AUTH_SECRET` and cannot read a setup key from another deployment. A production build never deletes those rows. The clear runs only after the preview database check has already shown the database is not production. A preview that skips migrations does not clear sessions. The "no migrations — nothing to do" path still clears them when that check allowed the database.
+
+## If the only admin loses the phone and the backup codes
+
+Setting `REQUIRE_TWO_FACTOR=off` on Production and redeploying does not help that sign-in. Two-step sign-in is already on, so the code is still required. Recovery is two statements the owner runs in the Neon SQL editor on the Production branch. Replace the placeholder address with the admin's address:
+
+```sql
+delete from "twoFactor" where "userId" = (select id from "user" where email = 'admin@example.com');
+update "user" set "twoFactorEnabled" = false where email = 'admin@example.com';
+```
+
+The admin then signs in with the password and enrolls again.
 
 ## Security headers
 

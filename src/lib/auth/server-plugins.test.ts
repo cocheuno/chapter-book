@@ -35,6 +35,19 @@ describe("hosted auth wiring", () => {
     assert.equal(server.includes("authSecret ?? previewAuthSecret()"), true);
   });
 
+  it("loads two-step sign-in before the cookie bridge and stores the sign-in limit in the database", () => {
+    const plugins = section(server, "plugins: [", "tanstackStartCookies()");
+    const pluginAt = plugins.indexOf('twoFactor({ issuer: "Chapter Book" })');
+    const cookiesAt = server.indexOf("tanstackStartCookies()");
+    const twoFactorAt = server.indexOf('twoFactor({ issuer: "Chapter Book" })');
+    assert.ok(pluginAt >= 0);
+    assert.ok(twoFactorAt >= 0);
+    assert.ok(cookiesAt > twoFactorAt);
+    assert.equal(server.includes("skipVerificationOnEnable"), false);
+    assert.match(server, /rateLimit:\s*\{[^}]*enabled:\s*hosted/s);
+    assert.match(server, /storage:\s*"database"/);
+  });
+
   it("ignores a client bearer token when hosted and still fails closed", () => {
     const session = section(verify, "export async function getSessionUser", "export async function requireUserId");
     const hosted = session.indexOf("if (hosted)");

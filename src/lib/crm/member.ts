@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { twoFactorRequired } from "@/lib/auth/hosted-rules";
 import { nid } from "./ids";
 import { founderAllowed } from "./operator-rules";
 import { MAIL_TEMPLATE_SEEDS } from "./templates";
@@ -22,6 +23,16 @@ export class OperatorDisabledError extends Error {
   constructor(message = "This operator sign-in has been disabled.") {
     super(message);
     this.name = "OperatorDisabledError";
+  }
+}
+
+export const TWO_FACTOR_REQUIRED_MESSAGE = "Set up two-step sign-in to continue.";
+
+export class TwoFactorRequiredError extends Error {
+  readonly status = 403;
+  constructor(message = TWO_FACTOR_REQUIRED_MESSAGE) {
+    super(message);
+    this.name = "TwoFactorRequiredError";
   }
 }
 
@@ -49,7 +60,10 @@ export function assertAdmin(role: ChapterRole) {
   }
 }
 
-export async function loadMember(userId: string): Promise<MemberContext> {
+export async function loadMember(
+  userId: string,
+  options?: { allowWithoutTwoFactor?: boolean },
+): Promise<MemberContext> {
   const sql = await getSql();
   const existing = await sql<{
     user_id: string;
@@ -62,16 +76,29 @@ export async function loadMember(userId: string): Promise<MemberContext> {
     from_name: string;
     from_address: string | null;
     reply_to: string | null;
+    two_factor_enabled: boolean | null;
   }>`
     select m.user_id, m.chapter_id, m.role, m.disabled_at, c.name, c.timezone, c.contact_line,
-           c.from_name, c.from_address, c.reply_to
+           c.from_name, c.from_address, c.reply_to, u."twoFactorEnabled" as two_factor_enabled
     from chapter_members m
     join chapters c on c.id = m.chapter_id
+    left join "user" u on u.id = m.user_id
     where m.user_id = ${userId}
   `;
   if (existing[0]) {
     const r = existing[0];
     if (r.disabled_at) throw new OperatorDisabledError();
+    if (
+      r.role === "admin" &&
+      r.two_factor_enabled !== true &&
+      !options?.allowWithoutTwoFactor &&
+      twoFactorRequired({
+        vercelEnv: serverEnv("VERCEL_ENV"),
+        flag: serverEnv("REQUIRE_TWO_FACTOR"),
+      })
+    ) {
+      throw new TwoFactorRequiredError();
+    }
     await ensureLists(sql, r.chapter_id);
     return {
       userId,
@@ -161,3 +188,24 @@ async function bootstrapChapter(userId: string) {
 export const getSessionContext = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => loadMember(context.userId));
+
+/** Signed-in operators of any role. An admin who has not enrolled can still load this. */
+export const getSecurityStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const member = await loadMember(context.userId, { allowWithoutTwoFactor: true });
+    const sql = await getSql();
+    const rows = await sql<{ two_factor_enabled: boolean | null }>`
+      select "twoFactorEnabled" as two_factor_enabled from "user" where id = ${context.userId}
+    `;
+    return {
+      enabled: rows[0]?.two_factor_enabled === true,
+      required:
+        member.role === "admin" &&
+        twoFactorRequired({
+          vercelEnv: serverEnv("VERCEL_ENV"),
+          flag: serverEnv("REQUIRE_TWO_FACTOR"),
+        }),
+      role: member.role,
+    };
+  });

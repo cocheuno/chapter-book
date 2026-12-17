@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as AccountSecurityRouteImport } from './routes/account/security'
 import { Route as ApiPublicSiteRouteImport } from './routes/api/public-site'
 import { Route as CTokenRouteImport } from './routes/c/$token'
 import { Route as ChapterIndexRouteImport } from './routes/chapter/index'
@@ -55,6 +56,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountSecurityRoute = AccountSecurityRouteImport.update({
+  id: '/account/security',
+  path: '/account/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicSiteRoute = ApiPublicSiteRouteImport.update({
@@ -238,6 +244,7 @@ const PSlugSpeakersSpeakerRoute = PSlugSpeakersSpeakerRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/account/security': typeof AccountSecurityRoute
   '/api/public-site': typeof ApiPublicSiteRoute
   '/c/$token': typeof CTokenRoute
   '/chapter/activity': typeof ChapterActivityRoute
@@ -277,6 +284,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/account/security': typeof AccountSecurityRoute
   '/api/public-site': typeof ApiPublicSiteRoute
   '/c/$token': typeof CTokenRoute
   '/chapter/activity': typeof ChapterActivityRoute
@@ -316,6 +324,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/account/security': typeof AccountSecurityRoute
   '/api/public-site': typeof ApiPublicSiteRoute
   '/c/$token': typeof CTokenRoute
   '/chapter/activity': typeof ChapterActivityRoute
@@ -357,6 +366,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
+    | '/account/security'
     | '/api/public-site'
     | '/c/$token'
     | '/chapter/activity'
@@ -396,6 +406,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
+    | '/account/security'
     | '/api/public-site'
     | '/c/$token'
     | '/chapter/activity'
@@ -434,6 +445,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/login'
+    | '/account/security'
     | '/api/public-site'
     | '/c/$token'
     | '/chapter/activity'
@@ -474,6 +486,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  AccountSecurityRoute: typeof AccountSecurityRoute
   ApiPublicSiteRoute: typeof ApiPublicSiteRoute
   CTokenRoute: typeof CTokenRoute
   ChapterActivityRoute: typeof ChapterActivityRoute
@@ -520,6 +533,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/security': {
+      id: '/account/security'
+      path: '/account/security'
+      fullPath: '/account/security'
+      preLoaderRoute: typeof AccountSecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public-site': {
@@ -791,6 +811,7 @@ const PSlugRouteWithChildren = PSlugRoute._addFileChildren(PSlugRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  AccountSecurityRoute: AccountSecurityRoute,
   ApiPublicSiteRoute: ApiPublicSiteRoute,
   CTokenRoute: CTokenRoute,
   ChapterActivityRoute: ChapterActivityRoute,

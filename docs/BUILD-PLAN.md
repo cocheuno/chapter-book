@@ -170,7 +170,7 @@ Code changes must not change the chapter's current data, or what the public webs
 | 21 | Stripe in test mode | 20 | Needs H7, H8 | PAYMENTS Phase 2 |
 | 22 | Minors, groups, safe-environment records | 20 | Done | PAYMENTS Phase 3, §4 |
 | 23 | Audit log everywhere | 20 | Done (PR 41) | C8 |
-| 24 | Two-factor for admins | 01 | Ready | C9 |
+| 24 | Two-step sign-in and sign-in limit | 01 | Ready | C9 |
 | 25 | Go live | 21–24 | Needs D3, H6–H8 | PAYMENTS Phase 4 |
 | **Data quality and reach** | | | | |
 | 30 | Merge people | 23 | Done (PR 44) | C15 |
@@ -206,7 +206,7 @@ Code changes must not change the chapter's current data, or what the public webs
 | 91 | Close the preview sign-in doors on the hosted app | 90 | Done (PR 72) | |
 | 92 | Never refuse money | 91 | Done (PR 73) | |
 | 93 | Registration abuse limits | 92 | Done (PR 74) | |
-| 94 | Public copy and security headers | 93 | | |
+| 94 | Public copy and security headers | 93 | Done (PR 75) | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -810,14 +810,15 @@ The `audit_log` table comes from WP-20. Write a row for:
 
 Add an admin-only "Activity" list on the Chapter desk, with filters by action and date.
 
-### WP-24 Two-factor for admins
+### WP-24 Two-step sign-in and sign-in limit
 
-1. **Server and client.** Add Better Auth's `twoFactor` plugin on the server and `twoFactorClient` on the client (TOTP with backup codes).
-2. **Tables.** Write the migration by hand from the plugin's schema for the installed version. This repo does not use the Better Auth CLI.
-3. **Admins must enroll.** `loadMember`: an admin without two-factor can reach only the enrollment page.
-4. **Refunds** (WP-21) and role changes also require a two-factor session.
+An admin sets up two-step sign-in at `/account/security`. The setup key is shown as text, with a link that opens an authenticator app on this device. Backup codes are shown once, after the code is confirmed. Two-step sign-in is on only after that confirmation. Sign-in then asks for the code or a backup code. A backup code works once.
 
-**Done when:** an admin cannot use the book until enrolled; editors and viewers are unaffected.
+`REQUIRE_TWO_FACTOR=on` requires it for admins. `off` does not. A blank flag requires it only when `VERCEL_ENV` is `production`. Editors and viewers are never blocked. An admin who has not enrolled is sent to `/account/security`, and a direct call to an operator server function is refused until they enroll. An admin cannot turn it off while it is required. Another admin can reset an operator's two-step sign-in, which ends that operator's sessions and writes `two_factor_reset`. Resetting yourself is refused.
+
+Email sign-in, sign-up, and password reset are limited to 5 attempts in 60 seconds, stored in the database. A Preview clear also removes two-step rows and sign-in limit rows and turns two-step sign-in off. Production does not.
+
+**Done when:** an admin without two-step sign-in cannot use the book while it is required, an enrolled admin signs in with a code, a backup code works once, the sixth sign-in in a minute is refused and still counts after a restart, and editors and viewers are unaffected.
 
 October 2026: the chapter uses in-book registration with a Stripe Payment Link hand-off (WP-47–49b, 81, 82); see PAYMENTS.md, Current model.
 
@@ -945,6 +946,10 @@ Successful registrations are limited to 5 an hour from one address, and one purc
 Class tokens that can move or cover the page are dropped when copy is shown, and `.announcement-html` forces static position so copy stays in the page flow. Margin values that use `calc(`, `min(`, `max(`, `clamp(`, or `var(` are dropped. `id` is no longer kept. The content security policy is enforced; `CSP_MODE=report` sends the report-only header instead. Registration and consent link pages show a fixed sentence when the loader fails, send `Cache-Control: no-store`, and the payment thank-you does not claim a payment was received. No migration.
 
 **Done when:** a covering class overlay cannot sit over a public page; the live class names still render; a hosted response sends an enforcing content security policy; `/login`, the home desk, `/site`, a conference page, its register page, and a `/r/` page load with no policy violations; `/r/` and `/c/` send `Cache-Control: no-store` and do not print raw errors.
+
+### WP-95
+
+Move `translate: none` into the `.announcement-html :where(*)` rule; the build folds it into `transform` today.
 
 ---
 

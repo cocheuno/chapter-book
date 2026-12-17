@@ -8,6 +8,17 @@ export function isHosted(input: { vercelEnv?: string; betterAuthUrl?: string }):
 }
 
 /**
+ * Whether an admin must set up two-step sign-in before using the book.
+ * `on` and `off` win. Any other flag is required only on production.
+ */
+export function twoFactorRequired(input: { vercelEnv?: string; flag?: string }): boolean {
+  const flag = (input.flag ?? "").trim().toLowerCase();
+  if (flag === "on") return true;
+  if (flag === "off") return false;
+  return (input.vercelEnv ?? "").trim() === "production";
+}
+
+/**
  * Origins Better Auth may accept. Production trusts only its own origin.
  * Any other hosted deployment also trusts Vercel preview hosts.
  * A process that is not hosted keeps the workspace and local list.

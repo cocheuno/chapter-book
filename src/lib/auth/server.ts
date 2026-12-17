@@ -31,7 +31,7 @@
  */
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { bearer, genericOAuth } from "better-auth/plugins";
+import { bearer, genericOAuth, twoFactor } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { randomBytes } from "node:crypto";
@@ -285,6 +285,18 @@ export const auth = betterAuth({
   // Reset links are issued only by an admin through auth.api (see password-reset.server.ts); the public endpoint stays closed.
   disabledPaths: ["/request-password-reset"],
 
+  // The sign-in limit is stored in the database so it holds across function
+  // instances. The default rule and each plugin's own rules stay as they are.
+  rateLimit: {
+    enabled: hosted,
+    storage: "database",
+    customRules: {
+      "/sign-in/email": { window: 60, max: 5 },
+      "/sign-up/email": { window: 60, max: 5 },
+      "/reset-password": { window: 60, max: 5 },
+    },
+  },
+
   hooks: {
     before: inviteOnlySignUp,
   },
@@ -323,6 +335,10 @@ export const auth = betterAuth({
     // fires when an Authorization header is present, so the cookie path
     // (deployed apps) is unaffected.
     ...(hosted ? [] : [bearer()]),
+
+    // Two-step sign-in for operators who enroll. Defaults stay: code length,
+    // backup codes, and account lockout. The cookie bridge must stay last.
+    twoFactor({ issuer: "Chapter Book" }),
 
     // Bridges Better Auth's Set-Cookie into TanStack Start responses. MUST be
     // last so it runs after every other plugin's hooks.
