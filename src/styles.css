@@ -95,6 +95,12 @@
   margin-top: 1rem;
   font-family: var(--font-display);
 }
+.announcement-html * {
+  position: static !important;
+  transform: none !important;
+  translate: none !important;
+  float: none !important;
+}
 
 @media (max-width: 639px) {
   .chapter-user > div > span.text-sm.font-medium {

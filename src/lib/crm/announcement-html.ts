@@ -210,6 +210,11 @@ function hasNegativeMargin(cssValue: string): boolean {
   return cssValue.split(/\s+/).some((part) => part.startsWith("-"));
 }
 
+/** calc(), min(), max(), clamp(), and var() can size a margin from outside the page. */
+function marginUsesFunction(cssValue: string): boolean {
+  return /calc\(|min\(|max\(|clamp\(|var\(/i.test(cssValue);
+}
+
 function safeStyle(value: string): string | null {
   const v = value.replace(/\/\*[\s\S]*?\*\//g, "").trim();
   if (!v || v.length > 800) return null;
@@ -220,10 +225,26 @@ function safeStyle(value: string): string | null {
     const prop = decl.slice(0, colon).trim().toLowerCase();
     const cssValue = decl.slice(colon + 1).trim();
     if (!prop || !cssValue || !STYLE_PROPS.has(prop) || STYLE_BAD.test(cssValue)) continue;
-    if (MARGIN_PROPS.has(prop) && hasNegativeMargin(cssValue)) continue;
+    if (MARGIN_PROPS.has(prop) && (hasNegativeMargin(cssValue) || marginUsesFunction(cssValue))) continue;
     kept.push(`${prop}: ${cssValue}`);
   }
   return kept.length > 0 ? kept.join("; ") : null;
+}
+
+const CLASS_TOKEN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+const CLASS_DENY =
+  /^(fixed|absolute|sticky|relative|static|isolate|float-.*|inset-.*|top-.*|right-.*|bottom-.*|left-.*|start-.*|end-.*|z-.*|translate-.*|scale-.*|rotate-.*|skew-.*|transform.*|origin-.*|h-screen|w-screen|min-h-screen|min-w-screen|max-h-screen|sr-only|hidden|invisible|opacity-.*|pointer-events-.*)$/i;
+
+/** Class tokens that can move or layer content are dropped. Nothing left means no class attribute. */
+export function safeClassTokens(value: string): string | null {
+  const v = value.trim();
+  if (!v || v.length > 200) return null;
+  const kept: string[] = [];
+  for (const part of v.split(/\s+/)) {
+    if (!CLASS_TOKEN.test(part) || CLASS_DENY.test(part)) continue;
+    kept.push(part);
+  }
+  return kept.length > 0 ? kept.join(" ") : null;
 }
 
 function token(value: string, pattern: RegExp, max: number): string | null {
@@ -241,11 +262,8 @@ function sanitizeAttrs(tag: string, attrs: Attr[]): Attr[] {
     if (!/^[a-z_:][\w:.-]*$/i.test(name) || name.startsWith("on")) continue;
     const value = attr.value;
     if (name === "class") {
-      const v = token(value, /^[A-Za-z0-9_:\- ]+$/, 200);
+      const v = safeClassTokens(value);
       if (v) out.push({ name: "class", value: v });
-    } else if (name === "id") {
-      const v = token(value, /^[A-Za-z][\w:-]*$/, 80);
-      if (v) out.push({ name: "id", value: v });
     } else if (name === "title" || name === "alt") {
       const v = value.trim();
       if (v && v.length <= 300) out.push({ name, value: v });

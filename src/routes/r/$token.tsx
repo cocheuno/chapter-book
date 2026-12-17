@@ -19,8 +19,17 @@ export const Route = createFileRoute("/r/$token")({
   head: () => ({
     meta: [{ title: "Your registration" }, { name: "robots", content: "noindex" }],
   }),
+  errorComponent: ManageUnavailable,
   component: ManageRegistration,
 });
+
+function ManageUnavailable() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-paper px-6 text-ink">
+      <p>This page is not available right now. Please try again in a few minutes, or contact the chapter.</p>
+    </main>
+  );
+}
 
 function ManageRegistration() {
   const { page } = Route.useLoaderData();
@@ -60,7 +69,7 @@ function ManageRegistration() {
         ) : showThanks && page.payUrl ? (
           <div className="space-y-3">
             <div role="status" className="rounded-xl border border-line bg-surface p-4">
-              <p className="font-medium">Stripe has your payment.</p>
+              <p className="font-medium">Thank you. If you completed payment, Stripe has it.</p>
               <p>
                 The chapter records payments by hand. This page will say Paid once your payment is recorded. You don't need to pay again.
               </p>

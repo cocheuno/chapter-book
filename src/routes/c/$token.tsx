@@ -34,8 +34,17 @@ export const Route = createFileRoute("/c/$token")({
   head: () => ({
     meta: [{ title: "Guardian consent" }, { name: "robots", content: "noindex" }],
   }),
+  errorComponent: ConsentUnavailable,
   component: ConsentPage,
 });
+
+function ConsentUnavailable() {
+  return (
+    <main className="grid min-h-dvh place-items-center bg-paper px-6 text-ink">
+      <p>This page is not available right now. Please try again in a few minutes, or contact the chapter.</p>
+    </main>
+  );
+}
 
 function ConsentPage() {
   const { page } = Route.useLoaderData();

@@ -8,6 +8,7 @@ import {
   publicCopyHtml,
   publicRichHtml,
   publicSummaryFields,
+  safeClassTokens,
 } from "./announcement-html.ts";
 
 describe("announcement HTML", () => {
@@ -27,7 +28,8 @@ describe("announcement HTML", () => {
       </section>`,
     );
     assert.ok(html);
-    assert.match(html, /^<section class="note" id="gold">/);
+    assert.match(html, /^<section class="note">/);
+    assert.doesNotMatch(html, /\sid=/);
     assert.match(html, /<h2>Gold Mass<\/h2>/);
     assert.match(html, /<strong>Tuesday<\/strong>/);
     assert.match(html, /<li>Parking is free<\/li>/);
@@ -93,6 +95,33 @@ describe("announcement HTML", () => {
     assert.doesNotMatch(html ?? "", /url|background-color/);
   });
 
+  it("keeps calc on font-size and drops it on margin", () => {
+    const html = announcementRichHtml(
+      `<section><p style="font-size: calc(1em + 3pt); margin: calc(-1 * 500px)">Hi</p></section>`,
+    );
+    assert.match(html ?? "", /style="font-size: calc\(1em \+ 3pt\)"/);
+    assert.doesNotMatch(html ?? "", /margin/);
+  });
+
+  it("keeps live class names and drops classes that can cover the page", () => {
+    for (const name of ["fine", "eyebrow", "tag-aen", "announce-card", "subhead", "wrap", "when"]) {
+      assert.equal(safeClassTokens(name), name);
+    }
+    assert.equal(safeClassTokens("eyebrow tag-aen"), "eyebrow tag-aen");
+    assert.equal(safeClassTokens("fixed inset-0 z-50 bg-paper"), "bg-paper");
+    for (const dropped of ["-mt-4", "md:fixed", "hover:underline", "top-0", "-translate-x-1/2", "sr-only"]) {
+      assert.equal(safeClassTokens(dropped), null);
+    }
+    const overlay = announcementRichHtml(
+      `<section><div class="fixed inset-0 z-50 bg-paper"><a href="https://example.com/pay">Pay here</a></div></section>`,
+    );
+    assert.ok(overlay);
+    assert.doesNotMatch(overlay, /fixed|inset-0|z-50/);
+    assert.match(overlay, /class="bg-paper"/);
+    assert.match(overlay, /href="https:\/\/example.com\/pay"/);
+    assert.match(overlay, />Pay here</);
+  });
+
   it("drops negative margins and keeps ordinary ones", () => {
     const top = announcementRichHtml(`<section><p style="margin-top: -40px">Hi</p></section>`);
     assert.equal(top, "<section><p>Hi</p></section>");
@@ -122,7 +151,8 @@ describe("announcement HTML", () => {
       </div>
     </section>`);
     assert.ok(html);
-    assert.match(html ?? "", /^<section class="announcements" id="announcements">/);
+    assert.match(html ?? "", /^<section class="announcements">/);
+    assert.doesNotMatch(html ?? "", /\sid=/);
     assert.match(html ?? "", /Gold Mass · Madison/);
     assert.doesNotMatch(html ?? "", /&amp;middot;|&lt;section/);
     assert.match(html ?? "", /href="https:\/\/scs-wisconsin-usa.org\/formsubmitter\.html"/);

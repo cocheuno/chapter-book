@@ -41,6 +41,12 @@ export const Route = createRootRoute({
   component: () => (
     <html lang="en" className="antialiased" suppressHydrationWarning>
       <head>
+        {/* Zod probes new Function() at startup. A strict policy reports that probe even though Zod catches it. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "globalThis.__zod_globalConfig={jitless:true}",
+          }}
+        />
         <HeadContent />
       </head>
       <body>
