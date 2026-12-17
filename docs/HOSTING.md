@@ -27,17 +27,35 @@ The database variables come from Vercel's Neon integration; the others are typed
 | `FOUNDER_EMAIL` | **Production** only. The address of the chapter's admin account. Only that address can open an empty hosted book. |
 | `GROK_CHROME` | Optional. `off` always turns it off and `on` always turns it on. Unset means off on every Vercel deployment. Keep it set to `off` on Production and Preview. |
 | `BOOK_REGISTRATION` | `on` opens in-book registration on this deployment; an admin still turns it on per event. Unset or any other value keeps the register, consent and pay links closed. Set it on Production only when the chapter is ready (see PAYMENTS-RUNBOOK.md). |
-| `BROKER_SIGNIN` | Leave unset on Vercel (Production and Preview). Grok's Google/X sign-in service then stays off wherever `BETTER_AUTH_URL` is set. Set to `on` only for a deployment that must use it. |
+| `BROKER_SIGNIN` | Leave unset on Vercel (Production and Preview). Grok's Google/X sign-in service then stays off on a hosted app. Set to `on` only for a deployment that must use it. |
 | `TURNSTILE_SITE_KEY` | **Production:** the real widget's site key. **Preview:** Cloudflare's test key `1x00000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
 | `TURNSTILE_SECRET_KEY` | **Production:** the real widget's secret key. **Preview:** Cloudflare's test key `1x0000000000000000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
 
 Do not paste these into GitHub, Slack, or chat.
 
+## Never set these on Vercel
+
+Leave each value blank on Production and Preview.
+
+| Name | Why |
+| --- | --- |
+| `GROK_GATE_ORIGIN` | The workspace gate. A hosted app must not accept that identity header. |
+| `GROK_PROJECT_ID` | Marks the process as a published workspace project. Vercel is not one. |
+| `GROK_AUTH_ISSUER` | The broker's address. Hosted sign-in does not use the broker. |
+| `GROK_AUTH_CLIENT_ID` | The broker client id. A hosted app must not present one. |
+| `GROK_AUTH_CLIENT_SECRET` | The broker client secret. Setting it would open a second sign-in door. |
+
+## After a suspected leak
+
+An admin opens Chapter and presses **Sign out everyone**. Everyone, including that admin, has to sign in again. A browser that is already signed in may keep working for up to 5 minutes. The activity log records `sessions_revoked` and the number of sessions removed.
+
+Each Preview build clears the sign-in sessions in its own copy, so reviewers sign in again on every Preview. A production build never deletes those rows. The clear runs only after the preview database check has already shown the database is not production. A preview that skips migrations does not clear sessions. The "no migrations — nothing to do" path still clears them when that check allowed the database.
+
 ## Security headers
 
 Every response sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`. A header that is already present is left as it is, including the CORS headers on `/api/public-site`.
 
-When `BETTER_AUTH_URL` is set and not blank (Vercel Production and Preview), the response also sends `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, and `Content-Security-Policy-Report-Only` with `default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self' https://checkout.stripe.com; base-uri 'self'; frame-ancestors 'none'`. Grok's workspace preview leaves `BETTER_AUTH_URL` unset and shows the app in an iframe, so those three stay off there. The content security policy is report-only until TanStack Start supports nonces.
+When the app is hosted (`VERCEL_ENV` or `BETTER_AUTH_URL` is set), the response also sends `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, and `Content-Security-Policy-Report-Only` with `default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self' https://checkout.stripe.com; base-uri 'self'; frame-ancestors 'none'`. Grok's workspace preview leaves `BETTER_AUTH_URL` unset and shows the app in an iframe, so those three stay off there. The content security policy is report-only until TanStack Start supports nonces.
 
 The style allowlist keeps editor copy inside its place. It allows only listed properties and drops any margin whose value is negative. There is no CSS containment.
 

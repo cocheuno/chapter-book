@@ -47,6 +47,7 @@ import {
 import { ensureDbReady, getPglite, getSql } from "../db";
 import { brokerSignInEnabled } from "./broker-rules";
 import { emailAndPasswordEnabled } from "./email-password";
+import { isHosted, trustedOriginsFor } from "./hosted-rules";
 import { markResetsUsed, storeResetToken } from "./reset-store.server";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { GROK_PROVIDERS } from "./providers";
@@ -97,10 +98,16 @@ export const authConfigured =
 // preview allowlist, which makes the OAuth `redirect_uri` the concrete preview URL
 // the broker's preview client accepts.
 const explicitBaseURL = env("BETTER_AUTH_URL");
+const hosted = isHosted({ vercelEnv: env("VERCEL_ENV"), betterAuthUrl: explicitBaseURL });
+const authSecret = env("BETTER_AUTH_SECRET");
+if (hosted && !authSecret) {
+  throw new Error("BETTER_AUTH_SECRET is not set on this deployment.");
+}
 const brokerEnabled = brokerSignInEnabled({
   authConfigured,
   betterAuthUrl: explicitBaseURL,
   flag: env("BROKER_SIGNIN"),
+  hosted,
 });
 // Explicit `string[]` (not a readonly tuple) — Better Auth's DynamicBaseURLConfig
 // requires a mutable `allowedHosts: string[]`.
@@ -125,16 +132,13 @@ const baseURL = explicitBaseURL ?? {
 
 // Origins Better Auth accepts on credentialed POSTs (sign-up/sign-in, etc.).
 // Missing entries here surface as FORBIDDEN "Invalid origin".
-const trustedOrigins: string[] = explicitBaseURL
-  ? [explicitBaseURL, "https://*.vercel.app", ...LOCAL_DEV_ORIGINS]
-  : [
-      // Host wildcards (matched against Origin's host)
-      ...previewAllowedHosts,
-      // Full-origin wildcards (matched against Origin)
-      ...previewAllowedHosts.flatMap((host) => [`https://${host}`, `http://${host}`]),
-      "https://*.vercel.app",
-      ...LOCAL_DEV_ORIGINS,
-    ];
+const trustedOrigins: string[] = trustedOriginsFor({
+  hosted,
+  vercelEnv: env("VERCEL_ENV"),
+  explicitBaseURL,
+  localDevOrigins: LOCAL_DEV_ORIGINS,
+  previewAllowedHosts,
+});
 
 const databaseUrl = env("DATABASE_URL");
 
@@ -231,7 +235,7 @@ export const auth = betterAuth({
   baseURL,
   // Deployed apps inject BETTER_AUTH_SECRET. Preview: process-stable secret on
   // globalThis so HMR doesn't invalidate PGLite-backed sessions (see above).
-  secret: env("BETTER_AUTH_SECRET") ?? previewAuthSecret(),
+  secret: authSecret ?? previewAuthSecret(),
   database,
 
   // CSRF / origin check for credentialed auth POSTs (email sign-up/sign-in, …).
@@ -251,7 +255,7 @@ export const auth = betterAuth({
       enabled: true,
       trustedProviders: [
         ...(brokerEnabled ? GROK_PROVIDERS.map((p) => p.providerId) : []),
-        GATE_PROVIDER_ID,
+        ...(hosted ? [] : [GATE_PROVIDER_ID]),
       ],
       // X's synthetic email is never "verified", so don't gate linking on the
       // local user's email-verified state.
@@ -304,7 +308,9 @@ export const auth = betterAuth({
   },
 
   plugins: [
-    gateIdentitySessions(),
+    // Gate identity and bearer tokens stay available in the workspace and on a
+    // local machine. A hosted app does not load them.
+    ...(hosted ? [] : [gateIdentitySessions()]),
 
     // One genericOAuth provider per upstream (when auth is on), all federating
     // to the broker with the SAME client and differing only by the `idp` hint.
@@ -316,7 +322,7 @@ export const auth = betterAuth({
     // a bearer token instead (see `client.ts` / the `auth` skill). The hook only
     // fires when an Authorization header is present, so the cookie path
     // (deployed apps) is unaffected.
-    bearer(),
+    ...(hosted ? [] : [bearer()]),
 
     // Bridges Better Auth's Set-Cookie into TanStack Start responses. MUST be
     // last so it runs after every other plugin's hooks.

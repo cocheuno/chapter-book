@@ -8,33 +8,23 @@ const ALWAYS = [
   ["permissions-policy", "camera=(), microphone=(), geolocation=()"],
 ] as const;
 
-function applied(betterAuthUrl: string | undefined, existing?: Headers): Headers {
+function applied(hosted: boolean, existing?: Headers): Headers {
   const headers = existing ?? new Headers();
-  applySecurityHeaders(headers, betterAuthUrl);
+  applySecurityHeaders(headers, hosted);
   return headers;
 }
 
 describe("security headers", () => {
-  it("sends the always headers when BETTER_AUTH_URL is unset", () => {
-    const headers = applied(undefined);
+  it("sends the always headers when the app is not hosted", () => {
+    const headers = applied(false);
     for (const [name, value] of ALWAYS) assert.equal(headers.get(name), value);
     assert.equal(headers.get("strict-transport-security"), null);
     assert.equal(headers.get("x-frame-options"), null);
     assert.equal(headers.get("content-security-policy-report-only"), null);
   });
 
-  it("sends the always headers when BETTER_AUTH_URL is blank", () => {
-    for (const url of ["", "  "]) {
-      const headers = applied(url);
-      for (const [name, value] of ALWAYS) assert.equal(headers.get(name), value);
-      assert.equal(headers.get("strict-transport-security"), null);
-      assert.equal(headers.get("x-frame-options"), null);
-      assert.equal(headers.get("content-security-policy-report-only"), null);
-    }
-  });
-
-  it("adds HSTS, framing denial, and the report-only policy when BETTER_AUTH_URL is set", () => {
-    const headers = applied("https://chapter.example");
+  it("adds HSTS, framing denial, and the report-only policy when the app is hosted", () => {
+    const headers = applied(true);
     for (const [name, value] of ALWAYS) assert.equal(headers.get(name), value);
     assert.equal(headers.get("strict-transport-security"), "max-age=31536000");
     assert.equal(headers.get("x-frame-options"), "DENY");
@@ -43,7 +33,7 @@ describe("security headers", () => {
 
   it("does not overwrite a header that is already present", () => {
     const headers = applied(
-      "https://chapter.example",
+      true,
       new Headers({
         "Access-Control-Allow-Origin": "https://scs-wisconsin-usa.org",
         "X-Frame-Options": "SAMEORIGIN",

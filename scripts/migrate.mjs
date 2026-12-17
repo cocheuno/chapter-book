@@ -14,12 +14,22 @@
  * DATABASE_URL is set, unless ALLOW_PREVIEW_MIGRATIONS=on and its database is
  * a Neon endpoint other than PRODUCTION_DB_ENDPOINT (see migrateSkipReason).
  * Local builds (VERCEL_ENV unset) still migrate when DATABASE_URL is set.
+ *
+ * After a successful run, a Preview database this check has already proved is
+ * not production has its session and verification rows deleted. The
+ * "no migrations — nothing to do" return still does that. No other value of
+ * VERCEL_ENV deletes those rows.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
-import { migrateSkipReason, migrateTargetLine, pendingMigrations } from "./migration-plan.mjs";
+import {
+  migrateSkipReason,
+  migrateTargetLine,
+  pendingMigrations,
+  shouldScrubPreviewSessions,
+} from "./migration-plan.mjs";
 
 const databaseUrl = process.env.DATABASE_URL;
 const vercelEnv = process.env.VERCEL_ENV;
@@ -30,6 +40,7 @@ const skipReason = migrateSkipReason({
   databaseUrl,
   productionEndpoint: process.env.PRODUCTION_DB_ENDPOINT,
 });
+const scrubPreviewSessions = shouldScrubPreviewSessions({ vercelEnv, skipReason });
 if (skipReason !== null) {
   console.log(`[migrate] ${skipReason}`);
   process.exit(0);
@@ -39,17 +50,56 @@ console.log(migrateTargetLine({ databaseUrl, vercelEnv }));
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
+async function clearPreviewSignIns(client) {
+  await client.query("BEGIN");
+  try {
+    const sessions = await client.query('DELETE FROM "session"');
+    const verifications = await client.query("DELETE FROM verification");
+    await client.query("COMMIT");
+    console.log(
+      `[migrate] preview sign-in rows cleared: session ${sessions.rowCount ?? 0}, verification ${verifications.rowCount ?? 0}`,
+    );
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // ROLLBACK fails when the connection died — keep the original error.
+    }
+    throw err;
+  }
+}
+
+/** Preview copies only, and only after migrateSkipReason has allowed this database. */
+async function scrubPreviewIfNeeded(client) {
+  if (!scrubPreviewSessions) return;
+  if (client) {
+    await clearPreviewSignIns(client);
+    return;
+  }
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const owned = await pool.connect();
+  try {
+    await clearPreviewSignIns(owned);
+  } finally {
+    owned.release();
+    await pool.end();
+  }
+}
+
 async function main() {
   let entries;
   try {
     entries = await readdir(migrationsDir);
   } catch {
     console.log("[migrate] no migrations/ directory — nothing to do.");
+    await scrubPreviewIfNeeded();
     return;
   }
-  // An app with no schema of its own must not pay for a database connection.
+  // An app with no schema of its own must not pay for a database connection,
+  // except a preview that still has to clear its copied sign-in rows.
   if (pendingMigrations(entries, []).length === 0) {
     console.log("[migrate] no migrations — nothing to do.");
+    await scrubPreviewIfNeeded();
     return;
   }
 
@@ -85,6 +135,7 @@ async function main() {
       count += 1;
     }
     console.log(count ? `[migrate] done — ${count} migration(s) applied.` : "[migrate] up to date.");
+    await scrubPreviewIfNeeded(client);
   } finally {
     client.release();
     await pool.end();

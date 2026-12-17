@@ -12,6 +12,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const SCRIPT_TESTS = [
   "scripts/browser-smoke-verdict.test.mjs",
+  "scripts/check-env.test.mjs",
   "scripts/content-checksum.test.mjs",
   "scripts/content-diff.test.mjs",
   "scripts/content-snapshot.test.mjs",
