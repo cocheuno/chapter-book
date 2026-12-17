@@ -35,4 +35,14 @@ describe("registration integrity", () => {
     assert.equal(attendee.slice(attendee.indexOf("withTransaction")).includes("getSql("), false);
     assert.equal(registration.slice(registration.indexOf("withTransaction")).includes("getSql("), false);
   });
+
+  it("leaves lapsed holds for the desk, and mark paid reopens an expired registration", () => {
+    const publicSource = readFileSync(join(root, "src/lib/crm/registration-public.ts"), "utf8");
+    const create = section(publicSource, "export const createRegistration", "async function placeParticipation");
+    assert.equal(create.includes("expireLapsedHolds"), false);
+    const desk = readFileSync(join(root, "src/lib/crm/registration-desk.ts"), "utf8");
+    const paid = section(desk, "export const markRegistrationPaid", "export const clearRegistrationReview");
+    assert.equal(paid.includes("reopenExpiredRegistration"), true);
+    assert.equal(paid.includes("status in ('pending','expired')"), true);
+  });
 });

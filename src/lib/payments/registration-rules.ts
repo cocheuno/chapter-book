@@ -299,6 +299,16 @@ export function duplicateRegistrationMessage(): string {
   return "This person may already be registered for this event. Use the link on your confirmation page, or contact the chapter.";
 }
 
+/** True only while a registration can still take a payment. */
+export function payableStatus(status: string): boolean {
+  return status === "pending" || status === "expired";
+}
+
+/** Desk note when money arrives after the hold was released. */
+export function paidAfterExpiryNote(overCapacity: boolean): string {
+  return overCapacity ? "Paid after hold expired. Over capacity." : "Paid after hold expired.";
+}
+
 /**
  * Null when every sent id is still the current text.
  * Agreement ids are current when each one is the latest id of a shown kind.

@@ -203,7 +203,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 88 | Colour theme for a conference page | 84 | Done (PR 69) | |
 | 89 | A photo is deleted only when nothing uses it | 88 | Done (PR 70) | |
 | 90 | Return from Stripe after payment | 82 | Done (PR 71) | |
-| 91 | Close the preview sign-in doors on the hosted app | 90 | | |
+| 91 | Close the preview sign-in doors on the hosted app | 90 | Done (PR 72) | |
+| 92 | Never refuse money | 91 | | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -924,6 +925,12 @@ Clicking Pay stores the registration's manage token in that browser for up to 24
 On a hosted app (`VERCEL_ENV` or `BETTER_AUTH_URL` is set), bearer tokens and gate identity stay unloaded, and broker sign-in stays off unless its flag is `on`. Production trusts only its own origin. A preview build clears sign-in sessions in its own copy. An admin can sign everyone out. The workspace and a local machine stay as they are.
 
 **Done when:** a hosted request cannot sign in with a bearer token or a gate header; production will not send a password reset to another site; a preview build empties its own session and verification tables and a production build does not; an admin can sign everyone out and an editor cannot; a build missing a required variable fails and names it; there is no migration.
+
+### WP-92 Never refuse money
+
+The public registration form no longer releases lapsed holds. An editor releases them with "Release lapsed holds". Mark paid accepts an expired registration and puts the person back, even if the event is full, with a red note. One Stripe payment id can be recorded on only one registration. A ticket price cannot change while any unpaid hold remains, lapsed or not.
+
+**Done when:** a lapsed hold stays pending until an editor releases it; marking that expired registration paid restores the attendee, the seat, the participation, and the held mail, and the desk shows "Paid after hold expired."; a full event still accepts the payment and the note ends "Over capacity."; a cancelled or refunded registration is still refused; the same payment id cannot be recorded twice; changing a price is refused while any unpaid hold remains.
 
 ---
 

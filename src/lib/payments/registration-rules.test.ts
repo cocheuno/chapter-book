@@ -6,6 +6,8 @@ import {
   duplicateAttendees,
   duplicateRegistrationMessage,
   holdLapsed,
+  paidAfterExpiryNote,
+  payableStatus,
   restoredGuestStatus,
   matchAttendee,
   planRegistration,
@@ -386,6 +388,26 @@ describe("holdLapsed", () => {
     assert.equal(holdLapsed("2026-10-13T09:00:00.000Z", now, 3), false);
     assert.equal(holdLapsed("not-a-date", now, 72), false);
     assert.equal(holdLapsed(null, now, null), false);
+  });
+});
+
+describe("payableStatus", () => {
+  it("accepts only a pending or expired registration", () => {
+    assert.equal(payableStatus("pending"), true);
+    assert.equal(payableStatus("expired"), true);
+    assert.equal(payableStatus("paid"), false);
+    assert.equal(payableStatus("free"), false);
+    assert.equal(payableStatus("cancelled"), false);
+    assert.equal(payableStatus("refunded"), false);
+    assert.equal(payableStatus("partly_refunded"), false);
+    assert.equal(payableStatus(""), false);
+  });
+});
+
+describe("paidAfterExpiryNote", () => {
+  it("names the expired hold, and over capacity when the event filled", () => {
+    assert.equal(paidAfterExpiryNote(false), "Paid after hold expired.");
+    assert.equal(paidAfterExpiryNote(true), "Paid after hold expired. Over capacity.");
   });
 });
 

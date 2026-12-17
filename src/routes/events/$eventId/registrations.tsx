@@ -8,6 +8,7 @@ import {
   applyRegistrationChanges,
   cancelAttendee,
   cancelRegistration,
+  clearRegistrationReview,
   dismissRegistrationChanges,
   markRegistrationPaid,
   refundRegistration,
@@ -435,6 +436,12 @@ function RegistrationsInner() {
                 "Registration cancelled",
               );
             }}
+            onClearReview={() => {
+              void run(
+                () => clearRegistrationReview({ data: { eventId, registrationId: registration.id } }),
+                "Review cleared",
+              );
+            }}
             onMarkPaid={(fields) => {
               void (async () => {
                 setBusy(true);
@@ -598,6 +605,7 @@ function RegistrationCard({
   onSaveRename,
   onCancelAttendee,
   onCancelRegistration,
+  onClearReview,
   onMarkPaid,
   onRefund,
   onApplyChanges,
@@ -618,6 +626,7 @@ function RegistrationCard({
   onSaveRename: (attendeeId: string) => void;
   onCancelAttendee: (attendee: Attendee) => void;
   onCancelRegistration: () => void;
+  onClearReview: () => void;
   onMarkPaid: (fields: { amount: string; stripePaymentId: string; note: string }) => void;
   onRefund: (stripeRefundId: string) => void;
   onApplyChanges: (attendeeId: string) => void;
@@ -663,7 +672,14 @@ function RegistrationCard({
               : registration.purchaserName}
           </p>
           {"needsReview" in registration && registration.needsReview ? (
-            <p className="text-sm text-danger">{registration.needsReview}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-danger">{registration.needsReview}</p>
+              {canEdit ? (
+                <Button type="button" variant="ghost" className="min-h-8 px-2" disabled={busy} onClick={onClearReview}>
+                  Reviewed
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           {registration.confirmationStatus === "held" ? <p className="text-sm text-muted">Held — not sent</p> : null}
         </div>
@@ -674,9 +690,14 @@ function RegistrationCard({
                 Cancel registration
               </Button>
             ) : null}
-            {registration.status === "pending" ? (
+            {registration.status === "pending" || registration.status === "expired" ? (
               payOpen ? (
                 <div className="space-y-2">
+                  {registration.status === "expired" ? (
+                    <p className="text-sm text-ink-soft">
+                      The hold expired and the seat was released. Marking paid puts this person back, even if the event is now full.
+                    </p>
+                  ) : null}
                   <label className="block text-sm text-ink-soft">
                     Amount
                     <Input
@@ -720,7 +741,7 @@ function RegistrationCard({
                 </div>
               ) : (
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setPayOpen(true)}>
-                  Mark paid
+                  {registration.status === "expired" ? "Mark paid (hold expired)" : "Mark paid"}
                 </Button>
               )
             ) : null}

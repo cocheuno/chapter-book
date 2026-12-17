@@ -342,7 +342,7 @@ where id = ${id} and status = 'pending' returning id
 
 Then a duplicate webhook cannot count a seat twice.
 
-If a payment arrives after its hold expired, **mark it paid anyway**. Add the seats even past capacity, set `needs_review = 'paid after hold expired'`, and show it on the desk. Never refuse money silently.
+If a payment arrives after its hold expired, **mark it paid anyway**. Add the seats even past capacity, set `needs_review = 'paid after hold expired'`, and show it on the desk. Never refuse money silently. This is now built for the manual Mark paid path. The desk note is "Paid after hold expired." or "Paid after hold expired. Over capacity."
 
 Promo codes use the same pattern: `update promo_codes set used = used + 1 where id = … and (max_uses is null or used < max_uses) returning id`, released on expiry.
 

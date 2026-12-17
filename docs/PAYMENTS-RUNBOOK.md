@@ -22,9 +22,9 @@ If the amount is not the registration total, the book asks you to confirm before
 
 ## Unpaid after the hold
 
-A paid registration holds its seats for the event's hold (72 hours unless the page says otherwise). When the hold has passed, press "Release lapsed holds". That frees the seats.
+A paid registration holds its seats for the event's hold (72 hours unless the page says otherwise). Holds are released only when an editor presses "Release lapsed holds". The public form never releases them. Releasing frees the seats.
 
-If the payment arrives after the release, contact the person. Either refund that payment in Stripe, or have an editor register them again and then mark that new registration paid.
+Open the expired registration and press "Mark paid (hold expired)". Enter the amount and the Stripe payment id. The person is put back even if the event is full. Read the red note and press "Reviewed" when it has been handled. Refund in Stripe only if the chapter cannot seat them.
 
 ## Paid twice
 
