@@ -101,6 +101,11 @@
   translate: none !important;
   float: none !important;
 }
+/* Not in the rule above: the build folds these into the transform shorthand. */
+.announcement-html :where(*) {
+  scale: none !important;
+  rotate: none !important;
+}
 
 @media (max-width: 639px) {
   .chapter-user > div > span.text-sm.font-medium {

@@ -35,6 +35,10 @@ describe("security headers", () => {
     assert.match(SECURITY_CSP, /frame-ancestors 'none'/);
   });
 
+  it("allows blob previews in the image rule", () => {
+    assert.match(SECURITY_CSP, /img-src 'self' data: blob: https:/);
+  });
+
   it("sends only the report-only policy when CSP_MODE is report", () => {
     const headers = applied(true, undefined, "report");
     assert.equal(headers.get("content-security-policy-report-only"), SECURITY_CSP);
