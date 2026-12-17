@@ -232,17 +232,46 @@ export function throttleRefuses(count: number): boolean {
   return Number.isFinite(count) && count >= THROTTLE_LIMIT;
 }
 
+export const SUCCESS_LIMIT = 5;
+
+/** True when this address has already registered enough times this hour. */
+export function successRefuses(count: number): boolean {
+  return Number.isFinite(count) && count >= SUCCESS_LIMIT;
+}
+
+export const PURCHASER_LIMIT = 3;
+
+/** True when this purchaser email already has enough live registrations for the event. */
+export function purchaserRefuses(count: number): boolean {
+  return Number.isFinite(count) && count >= PURCHASER_LIMIT;
+}
+
+export const TOO_MANY_REGISTRATIONS =
+  "This address has registered several times in the last hour. Please try again later, or contact the chapter.";
+
+export const PURCHASER_LIMIT_MESSAGE =
+  "This email already has several registrations for this event. Use the link on your confirmation page, or contact the chapter.";
+
+const HONEYPOT_REFUSAL = "Please try again.";
+const SPAM_CHECK_REFUSAL = "Please complete the check and try again.";
+
+/** True only for the refusals that should count toward the hourly lock-out. */
+export function countsAsFailure(message: string): boolean {
+  return message === HONEYPOT_REFUSAL || message === SPAM_CHECK_REFUSAL || message === duplicateRegistrationMessage();
+}
+
 export function agreementsAccepted(latestIds: string[], acceptedIds: string[]): boolean {
   const accepted = new Set(acceptedIds);
   return latestIds.every((id) => accepted.has(id));
 }
 
-const DUPLICATE_PERSON = "The same person is listed twice.";
+const DUPLICATE_EMAIL = "Two people have the same email. Leave the email blank for the second person.";
+const DUPLICATE_NAME = "The same person is listed twice.";
 
 export const AGREEMENT_TEXT_UPDATED =
   "The agreement text was updated. Please read it again and submit.";
 
-/** The refusal sentence when two people in one submission are the same person. Null when they are distinct. */
+/** The refusal when two people in one submission share an email or a name. Null when they are distinct. */
 export function duplicateAttendees(
   attendees: readonly {
     email?: string | null;
@@ -255,13 +284,13 @@ export function duplicateAttendees(
   for (const person of attendees) {
     const email = (person.email ?? "").trim().toLowerCase();
     if (email) {
-      if (emails.has(email)) return DUPLICATE_PERSON;
+      if (emails.has(email)) return DUPLICATE_EMAIL;
       emails.add(email);
     }
     const given = (person.givenName ?? "").trim().toLowerCase();
     const family = (person.familyName ?? "").trim().toLowerCase();
     const name = `${given}\n${family}`;
-    if (names.has(name)) return DUPLICATE_PERSON;
+    if (names.has(name)) return DUPLICATE_NAME;
     names.add(name);
   }
   return null;

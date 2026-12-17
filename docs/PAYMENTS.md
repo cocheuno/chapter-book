@@ -399,13 +399,17 @@ Where Stripe or a nametag needs text (Checkout `custom_text`, line-item names), 
 
 **"How did you hear about us?"** plus `utm_source` from the URL.
 
-**Bots:** Cloudflare Turnstile (free, and you already use Cloudflare), a hidden honeypot field, and `public_throttle` (for example 10 attempts per IP per hour).
+**Bots:** Cloudflare Turnstile (free, and you already use Cloudflare), a hidden honeypot field, and `public_throttle`.
+
+Three refusals count toward the lock-out, 10 an hour from one address: the honeypot ("Please try again."), the spam check ("Please complete the check and try again."), and the already-registered sentence. A full event, a changed agreement, a validation message, and the busy message do not count.
+
+Successful registrations count separately: 5 an hour from one address. One purchaser email can hold at most 3 live registrations for an event (pending, paid, or free). When a real group needs more, an editor registers them from the desk, or the person waits an hour and tries again.
 
 ### `createRegistration` (public server function)
 
 Same pattern as `getPublicPage`: no `authMiddleware`.
 
-1. Validate with zod. Verify the Turnstile token. Count against `public_throttle`.
+1. Validate with zod. Verify the Turnstile token. Count failed attempts and successful registrations against `public_throttle`.
 2. Load ticket types, parts, and the promo code **from the database**. Compute every price on the server; the browser's numbers are ignored.
 3. Check sales windows and `for_minors`. Check that every minor has a guardian block, or belongs to a group with a lead chaperone.
 4. Hold seats and the promo code, using the atomic updates above.

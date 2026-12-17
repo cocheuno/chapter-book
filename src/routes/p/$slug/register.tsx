@@ -27,9 +27,15 @@ declare global {
     turnstile?: {
       render: (
         el: HTMLElement,
-        options: { sitekey: string; callback: (token: string) => void },
+        options: {
+          sitekey: string;
+          callback: (token: string) => void;
+          "expired-callback"?: () => void;
+          "error-callback"?: () => void;
+        },
       ) => string;
       remove?: (widgetId: string) => void;
+      reset: (widgetId: string) => void;
     };
   }
 }
@@ -699,6 +705,7 @@ function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const turnstileRef = useRef<HTMLDivElement>(null);
+  const widgetIdRef = useRef("");
   const guardianOpen = Boolean(page.guardianConsent);
   const minorBlocked = attendees.some((person) => person.under18) && !guardianOpen;
 
@@ -707,12 +714,13 @@ function RegisterPage() {
     const el = turnstileRef.current;
     if (!sitekey || !el) return;
     let cancelled = false;
-    let widgetId = "";
     const render = () => {
       if (cancelled || !window.turnstile || !turnstileRef.current) return;
-      widgetId = window.turnstile.render(turnstileRef.current, {
+      widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
         sitekey,
         callback: (token: string) => setTurnstileToken(token),
+        "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
       });
     };
     let script = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SRC}"]`);
@@ -729,7 +737,7 @@ function RegisterPage() {
     return () => {
       cancelled = true;
       script?.removeEventListener("load", render);
-      if (widgetId) window.turnstile?.remove?.(widgetId);
+      if (widgetIdRef.current) window.turnstile?.remove?.(widgetIdRef.current);
     };
   }, [page.turnstileSiteKey]);
 
@@ -869,6 +877,11 @@ function RegisterPage() {
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration could not be completed. Please try again.");
+      if (page.turnstileSiteKey) {
+        setTurnstileToken("");
+        const widgetId = widgetIdRef.current;
+        if (widgetId) window.turnstile?.reset(widgetId);
+      }
       setBusy(false);
     }
   }
@@ -1104,9 +1117,14 @@ function RegisterPage() {
           <div className="absolute h-0 w-0 overflow-hidden" aria-hidden="true">
             <input name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
           </div>
-          {page.turnstileSiteKey ? <div ref={turnstileRef} /> : null}
+          {page.turnstileSiteKey ? (
+            <div>
+              <div ref={turnstileRef} />
+              {turnstileToken ? null : <p className="text-sm text-ink-soft">Complete the check above to continue.</p>}
+            </div>
+          ) : null}
           {error ? <p className="text-sm text-danger">{error}</p> : null}
-          <Button type="submit" disabled={busy || minorBlocked}>
+          <Button type="submit" disabled={busy || minorBlocked || (Boolean(page.turnstileSiteKey) && !turnstileToken)}>
             Register
           </Button>
         </form>

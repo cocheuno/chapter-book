@@ -51,8 +51,8 @@ export async function throttleCount(sql: Sql, key: string): Promise<number> {
   return Number.isFinite(count) ? count : 0;
 }
 
-/** Count one failed attempt. Errors from the write are ignored. */
-export async function recordThrottleFailure(sql: Sql, key: string): Promise<void> {
+/** Count one attempt. Errors from the write are ignored. */
+export async function recordThrottleHit(sql: Sql, key: string): Promise<void> {
   try {
     await sql`
       insert into public_throttle (key, window_start, count) values (${key}, now(), 1)
@@ -63,4 +63,9 @@ export async function recordThrottleFailure(sql: Sql, key: string): Promise<void
   } catch {
     // A counting failure must not hide the visitor's error.
   }
+}
+
+/** Count one failed attempt. Errors from the write are ignored. */
+export async function recordThrottleFailure(sql: Sql, key: string): Promise<void> {
+  await recordThrottleHit(sql, key);
 }

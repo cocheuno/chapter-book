@@ -11,9 +11,15 @@ declare global {
     turnstile?: {
       render: (
         el: HTMLElement,
-        options: { sitekey: string; callback: (token: string) => void },
+        options: {
+          sitekey: string;
+          callback: (token: string) => void;
+          "expired-callback"?: () => void;
+          "error-callback"?: () => void;
+        },
       ) => string;
       remove?: (widgetId: string) => void;
+      reset: (widgetId: string) => void;
     };
   }
 }
@@ -49,6 +55,7 @@ function ConsentPage() {
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const turnstileRef = useRef<HTMLDivElement>(null);
+  const widgetIdRef = useRef("");
 
   useEffect(() => {
     if (!page.valid) return;
@@ -56,12 +63,13 @@ function ConsentPage() {
     const el = turnstileRef.current;
     if (!sitekey || !el) return;
     let cancelled = false;
-    let widgetId = "";
     const render = () => {
       if (cancelled || !window.turnstile || !turnstileRef.current) return;
-      widgetId = window.turnstile.render(turnstileRef.current, {
+      widgetIdRef.current = window.turnstile.render(turnstileRef.current, {
         sitekey,
         callback: (value: string) => setTurnstileToken(value),
+        "expired-callback": () => setTurnstileToken(""),
+        "error-callback": () => setTurnstileToken(""),
       });
     };
     let script = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SRC}"]`);
@@ -78,7 +86,7 @@ function ConsentPage() {
     return () => {
       cancelled = true;
       script?.removeEventListener("load", render);
-      if (widgetId) window.turnstile?.remove?.(widgetId);
+      if (widgetIdRef.current) window.turnstile?.remove?.(widgetIdRef.current);
     };
   }, [page]);
 
@@ -131,6 +139,11 @@ function ConsentPage() {
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "This consent link is no longer valid.");
+      if (page.valid && page.turnstileSiteKey) {
+        setTurnstileToken("");
+        const widgetId = widgetIdRef.current;
+        if (widgetId) window.turnstile?.reset(widgetId);
+      }
       setBusy(false);
     }
   }
@@ -207,9 +220,14 @@ function ConsentPage() {
         <Field label="Type your full name to sign">
           <Input value={signature} required onChange={(event) => setSignature(event.target.value)} />
         </Field>
-        {page.turnstileSiteKey ? <div ref={turnstileRef} /> : null}
+        {page.turnstileSiteKey ? (
+          <div>
+            <div ref={turnstileRef} />
+            {turnstileToken ? null : <p className="text-sm text-ink-soft">Complete the check above to continue.</p>}
+          </div>
+        ) : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || (Boolean(page.turnstileSiteKey) && !turnstileToken)}>
           Sign consent
         </Button>
       </form>

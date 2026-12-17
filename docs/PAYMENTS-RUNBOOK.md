@@ -26,6 +26,10 @@ A paid registration holds its seats for the event's hold (72 hours unless the pa
 
 Open the expired registration and press "Mark paid (hold expired)". Enter the amount and the Stripe payment id. The person is put back even if the event is full. Read the red note and press "Reviewed" when it has been handled. Refund in Stripe only if the chapter cannot seat them.
 
+## A task says a web registration was linked
+
+Open the person. Check the registration is really theirs. Cancel it if not.
+
 ## Paid twice
 
 Refund the extra payment in Stripe. Note it on the registration.

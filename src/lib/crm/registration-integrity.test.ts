@@ -45,4 +45,17 @@ describe("registration integrity", () => {
     assert.equal(paid.includes("reopenExpiredRegistration"), true);
     assert.equal(paid.includes("status in ('pending','expired')"), true);
   });
+
+  it("caps public sign-up and tells staff when a registration links to a contact", () => {
+    const publicSource = readFileSync(join(root, "src/lib/crm/registration-public.ts"), "utf8");
+    const create = section(publicSource, "export const createRegistration", "async function placeParticipation");
+    assert.equal(create.includes("register-ok:"), true);
+    assert.equal(create.includes("purchaserRefuses"), true);
+    assert.equal(create.includes("countsAsFailure"), true);
+    assert.equal(create.includes("linkedTaskTitle"), true);
+    const register = readFileSync(join(root, "src/routes/p/$slug/register.tsx"), "utf8");
+    const consent = readFileSync(join(root, "src/routes/c/$token.tsx"), "utf8");
+    assert.equal(register.includes("turnstile?.reset("), true);
+    assert.equal(consent.includes("turnstile?.reset("), true);
+  });
 });
