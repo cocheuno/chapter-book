@@ -461,6 +461,7 @@ export const submitConsent = createServerFn({ method: "POST" })
     if (throttleRefuses(await throttleCount(sql, throttleKey))) {
       throw new Error("Too many attempts. Please try again in an hour.");
     }
+    let countFailure = false;
     try {
     if (
       !bookRegistrationAllowed(typeof process === "undefined" ? undefined : process.env.BOOK_REGISTRATION)
@@ -480,7 +481,10 @@ export const submitConsent = createServerFn({ method: "POST" })
     const chapterId = await firstChapterId(sql);
     const tokenHash = hashInviteToken(data.token.trim());
     const open = chapterId ? await openConsent(sql, chapterId, tokenHash) : null;
-    if (!chapterId || !open) throw new Error(INVALID_LINK);
+    if (!chapterId || !open) {
+      if (chapterId) countFailure = true;
+      throw new Error(INVALID_LINK);
+    }
     if (!(await eventRegistrationOpen(sql, chapterId, open.eventId))) throw new Error(INVALID_LINK);
     const text = await latestGuardianText(sql, chapterId, open.eventId);
     if (!text) throw new Error(INVALID_LINK);
@@ -519,7 +523,10 @@ export const submitConsent = createServerFn({ method: "POST" })
         where id = ${open.attendeeId} and chapter_id = ${chapterId} and consent_token_hash = ${tokenHash}
         returning id
       `;
-      if (!cleared[0]) throw new Error(INVALID_LINK);
+      if (!cleared[0]) {
+        countFailure = true;
+        throw new Error(INVALID_LINK);
+      }
     } catch (err) {
       for (let i = undos.length - 1; i >= 0; i -= 1) {
         try {
@@ -533,7 +540,10 @@ export const submitConsent = createServerFn({ method: "POST" })
     }
     return { ok: true as const };
     } catch (err) {
-      await recordThrottleFailure(sql, throttleKey);
+      const message = err instanceof Error ? err.message : "";
+      if (message === "Please complete the check and try again." || countFailure) {
+        await recordThrottleFailure(sql, throttleKey);
+      }
       throw err;
     }
   });

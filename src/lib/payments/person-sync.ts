@@ -40,6 +40,10 @@ export function changesTaskTitle(displayName: string): string {
   return `${CHANGES_TASK_PREFIX}${displayName}`;
 }
 
+export function linkedTaskTitle(displayName: string): string {
+  return `Web registration linked to ${displayName}`;
+}
+
 export type SyncStored = Partial<Record<SyncField, string | null | undefined>>;
 
 export type SyncTyped = {

@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AGREEMENT_TEXT_UPDATED,
+  PURCHASER_LIMIT,
+  PURCHASER_LIMIT_MESSAGE,
+  SUCCESS_LIMIT,
+  TOO_MANY_REGISTRATIONS,
   agreementsAccepted,
+  countsAsFailure,
   duplicateAttendees,
   duplicateRegistrationMessage,
   holdLapsed,
+  purchaserRefuses,
+  successRefuses,
   paidAfterExpiryNote,
   payableStatus,
   restoredGuestStatus,
@@ -334,6 +341,61 @@ describe("agreementsAccepted", () => {
   });
 });
 
+describe("successRefuses", () => {
+  it("refuses once this address has five successful registrations in the hour", () => {
+    assert.equal(SUCCESS_LIMIT, 5);
+    assert.equal(successRefuses(0), false);
+    assert.equal(successRefuses(4), false);
+    assert.equal(successRefuses(5), true);
+    assert.equal(successRefuses(6), true);
+    assert.equal(successRefuses(Number.NaN), false);
+    assert.equal(successRefuses(-1), false);
+  });
+});
+
+describe("purchaserRefuses", () => {
+  it("refuses a fourth live registration for the same purchaser email", () => {
+    assert.equal(PURCHASER_LIMIT, 3);
+    assert.equal(purchaserRefuses(0), false);
+    assert.equal(purchaserRefuses(2), false);
+    assert.equal(purchaserRefuses(3), true);
+    assert.equal(purchaserRefuses(4), true);
+    assert.equal(purchaserRefuses(Number.NaN), false);
+    assert.equal(purchaserRefuses(-1), false);
+  });
+});
+
+describe("countsAsFailure", () => {
+  it("counts only the honeypot, the spam check, and an address that is already registered", () => {
+    assert.equal(countsAsFailure("Please try again."), true);
+    assert.equal(countsAsFailure("Please complete the check and try again."), true);
+    assert.equal(countsAsFailure(duplicateRegistrationMessage()), true);
+    assert.equal(countsAsFailure("Friday is full."), false);
+    assert.equal(countsAsFailure("The book is busy. Please try again in a moment."), false);
+    assert.equal(countsAsFailure("Too many attempts. Please try again in an hour."), false);
+    assert.equal(countsAsFailure(AGREEMENT_TEXT_UPDATED), false);
+    assert.equal(
+      countsAsFailure("The terms changed while you were registering. Please review them and agree again."),
+      false,
+    );
+    assert.equal(
+      countsAsFailure("Paid tickets are for one person at a time. For a group, please contact the chapter."),
+      false,
+    );
+    assert.equal(countsAsFailure("Enter the purchaser's name."), false);
+    assert.equal(countsAsFailure("Check the form and try again."), false);
+    assert.equal(countsAsFailure(TOO_MANY_REGISTRATIONS), false);
+    assert.equal(countsAsFailure(PURCHASER_LIMIT_MESSAGE), false);
+    assert.equal(countsAsFailure("The same person is listed twice."), false);
+    assert.equal(
+      countsAsFailure("Two people have the same email. Leave the email blank for the second person."),
+      false,
+    );
+    assert.equal(countsAsFailure("Registration could not be completed. Please try again."), false);
+    assert.equal(countsAsFailure(""), false);
+  });
+});
+
 describe("duplicateAttendees", () => {
   it("allows distinct people, including blank emails", () => {
     assert.equal(
@@ -352,7 +414,7 @@ describe("duplicateAttendees", () => {
         { givenName: "Ada", familyName: "Example", email: "Ada@example.com" },
         { givenName: "Ann", familyName: "Other", email: " ada@example.com " },
       ]),
-      "The same person is listed twice.",
+      "Two people have the same email. Leave the email blank for the second person.",
     );
   });
 

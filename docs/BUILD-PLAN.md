@@ -204,7 +204,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 89 | A photo is deleted only when nothing uses it | 88 | Done (PR 70) | |
 | 90 | Return from Stripe after payment | 82 | Done (PR 71) | |
 | 91 | Close the preview sign-in doors on the hosted app | 90 | Done (PR 72) | |
-| 92 | Never refuse money | 91 | | |
+| 92 | Never refuse money | 91 | Done (PR 73) | |
+| 93 | Registration abuse limits | 92 | | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -931,6 +932,12 @@ On a hosted app (`VERCEL_ENV` or `BETTER_AUTH_URL` is set), bearer tokens and ga
 The public registration form no longer releases lapsed holds. An editor releases them with "Release lapsed holds". Mark paid accepts an expired registration and puts the person back, even if the event is full, with a red note. One Stripe payment id can be recorded on only one registration. A ticket price cannot change while any unpaid hold remains, lapsed or not.
 
 **Done when:** a lapsed hold stays pending until an editor releases it; marking that expired registration paid restores the attendee, the seat, the participation, and the held mail, and the desk shows "Paid after hold expired."; a full event still accepts the payment and the note ends "Over capacity."; a cancelled or refunded registration is still refused; the same payment id cannot be recorded twice; changing a price is refused while any unpaid hold remains.
+
+### WP-93 Registration abuse limits
+
+Successful registrations are limited to 5 an hour from one address, and one purchaser email can hold at most 3 live registrations for an event. Only the honeypot, the spam check, and the already-registered refusal count toward the 10-an-hour lock-out. A web sign-up that links to an existing contact always leaves one task. Two people who share an email are told to leave the second email blank. After a refusal the spam-check widget starts over.
+
+**Done when:** the sixth success in an hour is refused and creates nothing; a fourth live registration for the same purchaser email is refused until one is cancelled; ten "is full" or terms refusals do not lock the address out; a linked contact always gets one task and a new person gets none; the two duplicate sentences differ; the widget resets after a refusal.
 
 ---
 

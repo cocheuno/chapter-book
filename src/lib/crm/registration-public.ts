@@ -5,7 +5,13 @@ import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { registrationOpen } from "./book-registration";
-import { eventRegistrationOpen, recordThrottleFailure, spamModeNow, throttleCount } from "./registration-gate";
+import {
+  eventRegistrationOpen,
+  recordThrottleFailure,
+  recordThrottleHit,
+  spamModeNow,
+  throttleCount,
+} from "./registration-gate";
 import { calendarHref } from "./calendar-file";
 import { todayIn } from "./dates";
 import { lowerEmail, nid } from "./ids";
@@ -29,6 +35,7 @@ import {
 import {
   SYNC_FIELDS,
   changesTaskTitle,
+  linkedTaskTitle,
   reviewRecord,
   syncPlan,
   withRoleReview,
@@ -36,10 +43,15 @@ import {
 } from "@/lib/payments/person-sync";
 import { seatsLeft, ticketOnSale } from "@/lib/payments/pricing";
 import {
+  PURCHASER_LIMIT_MESSAGE,
+  TOO_MANY_REGISTRATIONS,
   agreementsAccepted,
+  countsAsFailure,
   duplicateAttendees,
   duplicateRegistrationMessage,
   holdLapsed,
+  purchaserRefuses,
+  successRefuses,
   matchAttendee,
   planRegistration,
   registrationCode,
@@ -736,7 +748,10 @@ export const getRegisterPreview = createServerFn({ method: "GET" })
 function keepRegistrationError(message: string): boolean {
   return (
     message === "The same person is listed twice." ||
+    message === "Two people have the same email. Leave the email blank for the second person." ||
     message === duplicateRegistrationMessage() ||
+    message === TOO_MANY_REGISTRATIONS ||
+    message === PURCHASER_LIMIT_MESSAGE ||
     message.endsWith(" is full.")
   );
 }
@@ -746,10 +761,13 @@ export const createRegistration = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const sql = await getSql();
     const ip = clientIp();
-    // A raw IP is never stored. The throttle key is a keyed hash. Only failures count.
+    // A raw IP is never stored. The throttle key is a keyed hash.
     const throttleKey = `register:${ipKey(ip)}`;
     if (throttleRefuses(await throttleCount(sql, throttleKey))) {
       throw new Error("Too many attempts. Please try again in an hour.");
+    }
+    if (successRefuses(await throttleCount(sql, `register-ok:${ipKey(ip)}`))) {
+      throw new Error(TOO_MANY_REGISTRATIONS);
     }
     try {
     if ((data.website ?? "").trim()) throw new Error("Please try again.");
@@ -841,7 +859,7 @@ export const createRegistration = createServerFn({ method: "POST" })
 
     const titles = new Map(catalog.parts.map((part) => [part.id, part.title]));
     try {
-      return await withTransaction(async (tx) => {
+      const created = await withTransaction(async (tx) => {
         const locked = await tx<{ id: string }>`
           select id from events where id = ${event.eventId} and chapter_id = ${chapterId} for update
         `;
@@ -887,6 +905,16 @@ export const createRegistration = createServerFn({ method: "POST" })
         );
         const hit = emails.find((email) => found.has(email));
         if (hit) throw new Error(duplicateRegistrationMessage());
+
+        const purchaserRows = await tx<{ count: number | string }>`
+          select count(*)::int as count
+          from registrations
+          where chapter_id = ${chapterId}
+            and event_id = ${event.eventId}
+            and lower(purchaser_email) = ${purchaserEmail}
+            and status in ('pending', 'paid', 'free')
+        `;
+        if (purchaserRefuses(asNumber(purchaserRows[0]?.count))) throw new Error(PURCHASER_LIMIT_MESSAGE);
 
         await takeSeats(tx, chapterId, plan.partNeeds, titles);
 
@@ -989,6 +1017,8 @@ export const createRegistration = createServerFn({ method: "POST" })
               });
               if (review) {
                 await addTask(tx, chapterId, changesTaskTitle(byEmail.display_name), dueOn, event.eventId, byEmail.id);
+              } else {
+                await addTask(tx, chapterId, linkedTaskTitle(byEmail.display_name), dueOn, event.eventId, byEmail.id);
               }
             }
           } else {
@@ -1108,6 +1138,7 @@ export const createRegistration = createServerFn({ method: "POST" })
         if (!purchaserSynced) {
           const phonePlan = syncPlan(purchaser, { phone: data.purchaser.phone });
           await fillBlankFields(tx, chapterId, purchaser.id, phonePlan.fill, code);
+          await addTask(tx, chapterId, linkedTaskTitle(purchaser.display_name), dueOn, event.eventId, purchaser.id);
         }
 
         const origin = publicOrigin({
@@ -1163,12 +1194,15 @@ export const createRegistration = createServerFn({ method: "POST" })
           ...(link ? { payUrl: payUrl(link, code, purchaserEmail) } : {}),
         };
       });
+      await recordThrottleHit(sql, `register-ok:${ipKey(ip)}`);
+      return created;
     } catch (err) {
       if (err instanceof Error && keepRegistrationError(err.message)) throw err;
       throw new Error("Registration could not be completed. Please try again.");
     }
     } catch (err) {
-      await recordThrottleFailure(sql, throttleKey);
+      const message = err instanceof Error ? err.message : "";
+      if (countsAsFailure(message)) await recordThrottleFailure(sql, throttleKey);
       throw err;
     }
   });

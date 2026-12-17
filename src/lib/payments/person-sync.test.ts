@@ -6,6 +6,7 @@ import {
   canApplyRegistrationChanges,
   canDismissRegistrationChanges,
   changesTaskTitle,
+  linkedTaskTitle,
   reviewForDesk,
   reviewLineText,
   pendingRoleKey,
@@ -145,6 +146,10 @@ describe("review lines", () => {
 
   it("names the open task the desk closes", () => {
     assert.equal(changesTaskTitle("Ann Lee"), `${CHANGES_TASK_PREFIX}Ann Lee`);
+  });
+
+  it("names the task when a web sign-up links to an existing contact", () => {
+    assert.equal(linkedTaskTitle("Ann Lee"), "Web registration linked to Ann Lee");
   });
 
   it("holds a ticket role for an editor and shows the label", () => {
