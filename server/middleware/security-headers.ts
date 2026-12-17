@@ -6,9 +6,10 @@
  * the host already set stay as they are.
  */
 import { isHosted } from "../../src/lib/auth/hosted-rules";
-import { applySecurityHeaders } from "../../src/lib/security-headers";
+import { applySecurityHeaders, noStorePath } from "../../src/lib/security-headers";
 
 interface SecurityHeadersEvent {
+  url: URL;
   res: { headers: Headers };
 }
 
@@ -19,20 +20,28 @@ function hostedNow(): boolean {
   });
 }
 
+function stamp(headers: Headers, pathname: string): void {
+  applySecurityHeaders(headers, hostedNow(), process.env.CSP_MODE);
+  if (noStorePath(pathname) && !headers.has("Cache-Control")) {
+    headers.set("Cache-Control", "no-store");
+  }
+}
+
 export default async function securityHeadersMiddleware(
   event: SecurityHeadersEvent,
   next: () => unknown | Promise<unknown>,
 ): Promise<unknown> {
+  const pathname = event.url.pathname;
   const result = await next();
   if (result instanceof Response) {
     const headers = new Headers(result.headers);
-    applySecurityHeaders(headers, hostedNow());
+    stamp(headers, pathname);
     return new Response(result.body, {
       status: result.status,
       statusText: result.statusText,
       headers,
     });
   }
-  applySecurityHeaders(event.res.headers, hostedNow());
+  stamp(event.res.headers, pathname);
   return result;
 }

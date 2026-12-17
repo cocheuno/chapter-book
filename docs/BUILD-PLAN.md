@@ -205,7 +205,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 90 | Return from Stripe after payment | 82 | Done (PR 71) | |
 | 91 | Close the preview sign-in doors on the hosted app | 90 | Done (PR 72) | |
 | 92 | Never refuse money | 91 | Done (PR 73) | |
-| 93 | Registration abuse limits | 92 | | |
+| 93 | Registration abuse limits | 92 | Done (PR 74) | |
+| 94 | Public copy and security headers | 93 | | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -938,6 +939,12 @@ The public registration form no longer releases lapsed holds. An editor releases
 Successful registrations are limited to 5 an hour from one address, and one purchaser email can hold at most 3 live registrations for an event. Only the honeypot, the spam check, and the already-registered refusal count toward the 10-an-hour lock-out. A web sign-up that links to an existing contact always leaves one task. Two people who share an email are told to leave the second email blank. After a refusal the spam-check widget starts over.
 
 **Done when:** the sixth success in an hour is refused and creates nothing; a fourth live registration for the same purchaser email is refused until one is cancelled; ten "is full" or terms refusals do not lock the address out; a linked contact always gets one task and a new person gets none; the two duplicate sentences differ; the widget resets after a refusal.
+
+### WP-94 Public copy and security headers
+
+Class tokens that can move or cover the page are dropped when copy is shown, and `.announcement-html` forces static position so copy stays in the page flow. Margin values that use `calc(`, `min(`, `max(`, `clamp(`, or `var(` are dropped. `id` is no longer kept. The content security policy is enforced; `CSP_MODE=report` sends the report-only header instead. Registration and consent link pages show a fixed sentence when the loader fails, send `Cache-Control: no-store`, and the payment thank-you does not claim a payment was received. No migration.
+
+**Done when:** a covering class overlay cannot sit over a public page; the live class names still render; a hosted response sends an enforcing content security policy; `/login`, the home desk, `/site`, a conference page, its register page, and a `/r/` page load with no policy violations; `/r/` and `/c/` send `Cache-Control: no-store` and do not print raw errors.
 
 ---
 
