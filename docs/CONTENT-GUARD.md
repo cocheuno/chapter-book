@@ -21,7 +21,7 @@ The commands below are the same tools, run by hand.
 
 ## Migration check
 
-`scripts/migration-baseline.json` records the SHA-256 of every migration that has already run (`0001` through `0039`, not `migrations/auth/`). The baseline only grows: a later package adds its new file, and it does not change or remove an entry. `npm test` fails if a listed file is missing or its bytes differ (`<name> has already run and must not change.`).
+`scripts/migration-baseline.json` records the SHA-256 of every migration that has already run (`0001` through `0039`, not `migrations/auth/`). CRLF is folded to LF before hashing, so the pin matches the bytes git stores. The baseline only grows: a later package adds its new file, and it does not change or remove an entry. `npm test` fails if a listed file is missing or its text differs (`<name> has already run and must not change.`).
 
 A file that is not in the baseline is checked whatever its number, and its number must be higher than the highest number in the baseline. Files already in the baseline and numbered below `0019` stay exempt from the statement rules. `migrations/auth/` is not in the baseline and is not checked.
 

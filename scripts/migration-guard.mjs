@@ -3,10 +3,11 @@
  * Fail new migrations that would change existing data (Rule 1).
  *
  * scripts/migration-baseline.json maps each migration that has already run
- * (0001 through 0039, not migrations/auth/) to the SHA-256 of its bytes. The
- * baseline only grows: a later package adds its new file, and does not change
- * or remove an entry. A listed file whose bytes differ, or that is missing, is
- * "<name> has already run and must not change."
+ * (0001 through 0039, not migrations/auth/) to the SHA-256 of its text. CRLF
+ * is folded to LF before hashing, so a Windows checkout matches the LF bytes
+ * git stores. The baseline only grows: a later package adds its new file, and
+ * does not change or remove an entry. A listed file whose text differs, or
+ * that is missing, is "<name> has already run and must not change."
  *
  * A file that is not in the baseline is checked with the statement rules
  * whatever its number, and its number must be higher than the highest number
@@ -341,12 +342,23 @@ function tablesCreatedBy(sql) {
 }
 
 /**
- * SHA-256 hex of a file's bytes.
+ * SHA-256 hex of migration text. Every CRLF is folded to LF first, so the
+ * hash does not depend on the checkout's line endings.
+ * @param {string | Buffer} contents
+ * @returns {string}
+ */
+export function sha256Migration(contents) {
+  const text = Buffer.isBuffer(contents) ? contents.toString("utf8") : contents;
+  return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
+}
+
+/**
+ * SHA-256 hex of a migration file, with CRLF folded to LF.
  * @param {string} path
  * @returns {string}
  */
 function sha256File(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+  return sha256Migration(readFileSync(path));
 }
 
 /**

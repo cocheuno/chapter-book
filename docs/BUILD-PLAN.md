@@ -953,7 +953,7 @@ Class tokens that can move or cover the page are dropped when copy is shown, and
 
 A Preview whose database is production's, or that cannot show it is a different Neon endpoint, refuses to run. Server functions and sign-in fail with "This preview is not connected to a preview database." and no connection is opened. Production, a local machine, and the workspace stay as they are.
 
-`scripts/migration-baseline.json` pins the SHA-256 of every migration that has already run (`0001` through `0039`, not `migrations/auth/`). The baseline only grows. A changed or missing pinned file fails the guard. A file that is not pinned is statement-checked whatever its number, and that number must be higher than the highest pinned number. Files already pinned and numbered below `0019` stay exempt from the statement rules.
+`scripts/migration-baseline.json` pins the SHA-256 of every migration that has already run (`0001` through `0039`, not `migrations/auth/`). CRLF is folded to LF before hashing. The baseline only grows. A changed or missing pinned file fails the guard. A file that is not pinned is statement-checked whatever its number, and that number must be higher than the highest pinned number. Files already pinned and numbered below `0019` stay exempt from the statement rules.
 
 `scripts/clear-operational-book.mjs` is deleted. `npm test` applies each migration on an in-memory database, and applies each file numbered 0019 or higher a second time immediately. A second call to the applier, with every file already recorded, finds nothing left to run. CI runs `npm run build` with no `DATABASE_URL`. Vercel and the README install with `npm ci`.
 

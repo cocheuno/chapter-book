@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +10,7 @@ import {
   isGuardedMigration,
   maskSql,
   readMigrationBaseline,
+  sha256Migration,
 } from "./migration-guard.mjs";
 import { projectRoot } from "./with-app-env.mjs";
 
@@ -62,7 +62,7 @@ const BASELINE_FILES = [
  * @returns {string}
  */
 function sha256(sql) {
-  return createHash("sha256").update(sql).digest("hex");
+  return sha256Migration(sql);
 }
 
 /**
@@ -430,14 +430,24 @@ test("the migration baseline only grows", () => {
   const dir = join(projectRoot(), "migrations");
   for (const name of BASELINE_FILES) {
     assert.equal(typeof baseline[name], "string", name);
-    const hash = createHash("sha256").update(readFileSync(join(dir, name))).digest("hex");
+    const hash = sha256Migration(readFileSync(join(dir, name)));
     assert.equal(baseline[name], hash, name);
   }
   for (const [name, hash] of Object.entries(baseline)) {
-    const onDisk = createHash("sha256").update(readFileSync(join(dir, name))).digest("hex");
+    const onDisk = sha256Migration(readFileSync(join(dir, name)));
     assert.equal(onDisk, hash, name);
   }
   assert.equal(Object.hasOwn(baseline, "auth/0001_auth.sql"), false);
+});
+
+test("a baseline hash is the same for LF and CRLF", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-eol-"));
+  const text = "create table if not exists notes (id text);\n";
+  const lf = join(dir, "lf.sql");
+  const crlf = join(dir, "crlf.sql");
+  writeFileSync(lf, text);
+  writeFileSync(crlf, text.replace(/\n/g, "\r\n"));
+  assert.equal(sha256Migration(readFileSync(lf)), sha256Migration(readFileSync(crlf)));
 });
 
 test("an edited baseline file must not change", () => {
