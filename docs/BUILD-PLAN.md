@@ -7,7 +7,7 @@
 1. Give Grok Build **one work package at a time, in order.** One package = one branch = one pull request.
 2. Use the prompt template below with the package number.
 3. A package marked **Needs D#** waits for that decision, and one marked **Needs H#** waits for a human task. Both are listed below, with the defaults.
-4. Wait for both checks on the pull request to turn green: **Vercel** (the preview built) and **CI / test, typecheck, lint** (WP-08).
+4. Wait for both checks on the pull request to turn green: **Vercel** (the preview built) and **CI / test, typecheck, lint, build** (WP-08, build added in WP-95).
 5. Run the Content guard Action for the pull request (`docs/CONTENT-GUARD.md`, "In GitHub"). The normal result is `no differences`.
 6. Review the pull request against the package's **Done when** list, then merge.
 7. After merging, delete the pull request's Neon preview copy (`docs/HOSTING.md`, H1 step 6). Neon's free plan holds 10 branches, and a full project makes every new preview fail.
@@ -170,7 +170,7 @@ Code changes must not change the chapter's current data, or what the public webs
 | 21 | Stripe in test mode | 20 | Needs H7, H8 | PAYMENTS Phase 2 |
 | 22 | Minors, groups, safe-environment records | 20 | Done | PAYMENTS Phase 3, §4 |
 | 23 | Audit log everywhere | 20 | Done (PR 41) | C8 |
-| 24 | Two-step sign-in and sign-in limit | 01 | Ready | C9 |
+| 24 | Two-step sign-in and sign-in limit | 01 | Done (PR 76) | C9 |
 | 25 | Go live | 21–24 | Needs D3, H6–H8 | PAYMENTS Phase 4 |
 | **Data quality and reach** | | | | |
 | 30 | Merge people | 23 | Done (PR 44) | C15 |
@@ -820,6 +820,8 @@ Email sign-in, sign-up, and password reset are limited to 5 attempts in 60 secon
 
 **Done when:** an admin without two-step sign-in cannot use the book while it is required, an enrolled admin signs in with a code, a backup code works once, the sixth sign-in in a minute is refused and still counts after a restart, and editors and viewers are unaffected.
 
+`REQUIRE_TWO_FACTOR=off` on Production is a temporary setting.
+
 October 2026: the chapter uses in-book registration with a Stripe Payment Link hand-off (WP-47–49b, 81, 82); see PAYMENTS.md, Current model.
 
 ### WP-25 Go live
@@ -947,9 +949,17 @@ Class tokens that can move or cover the page are dropped when copy is shown, and
 
 **Done when:** a covering class overlay cannot sit over a public page; the live class names still render; a hosted response sends an enforcing content security policy; `/login`, the home desk, `/site`, a conference page, its register page, and a `/r/` page load with no policy violations; `/r/` and `/c/` send `Cache-Control: no-store` and do not print raw errors.
 
-### WP-95
+### WP-95 Guards and CI
 
-Move `translate: none` into the `.announcement-html :where(*)` rule; the build folds it into `transform` today.
+A Preview whose database is production's, or that cannot show it is a different Neon endpoint, refuses to run. Server functions and sign-in fail with "This preview is not connected to a preview database." and no connection is opened. Production, a local machine, and the workspace stay as they are.
+
+`scripts/migration-baseline.json` pins the SHA-256 of every migration that has already run (`0001` through `0039`, not `migrations/auth/`). CRLF is folded to LF before hashing. The baseline only grows. A changed or missing pinned file fails the guard. A file that is not pinned is statement-checked whatever its number, and that number must be higher than the highest pinned number. Files already pinned and numbered below `0019` stay exempt from the statement rules.
+
+`scripts/clear-operational-book.mjs` is deleted. `npm test` applies each migration on an in-memory database, and applies each file numbered 0019 or higher a second time immediately. A second call to the applier, with every file already recorded, finds nothing left to run. CI runs `npm run build` with no `DATABASE_URL`. Vercel and the README install with `npm ci`.
+
+`translate: none` lives in the `.announcement-html :where(*)` rule, beside `scale` and `rotate`, so the built stylesheet keeps `translate:none!important`.
+
+**Done when:** the migration apply test passes and the suite is larger than 701 tests; a one-byte edit of an old migration fails the guard with "must not change"; a preview pointed at production's endpoint sends no query; a different endpoint is allowed to connect; `npm run build` passes with no `DATABASE_URL`; `npm ci` leaves the lockfile unchanged; the built stylesheet contains `translate:none!important`.
 
 ---
 

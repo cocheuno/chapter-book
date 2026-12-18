@@ -25,7 +25,7 @@ This repository is meant to be **public**. Real members, passwords, and host sec
 Needs Node 22.12 or newer (Vite 8). Then:
 
 ```
-npm install
+npm ci
 npm run dev
 ```
 

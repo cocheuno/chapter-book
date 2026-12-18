@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,8 +9,61 @@ import {
   guardMigrationDir,
   isGuardedMigration,
   maskSql,
+  readMigrationBaseline,
+  sha256Migration,
 } from "./migration-guard.mjs";
 import { projectRoot } from "./with-app-env.mjs";
+
+/** Files pinned when the baseline was introduced. Later entries may be added. */
+const BASELINE_FILES = [
+  "0001_auth.sql",
+  "0002_chapter_book.sql",
+  "0003_partners_and_lists.sql",
+  "0004_uniques.sql",
+  "0005_person_name_parts.sql",
+  "0006_contact_and_site.sql",
+  "0007_street2_and_site_settings.sql",
+  "0008_event_admission.sql",
+  "0009_operators.sql",
+  "0010_org_address.sql",
+  "0011_event_attendance.sql",
+  "0012_site_pages.sql",
+  "0013_conference_page.sql",
+  "0014_site_images.sql",
+  "0015_site_image_files.sql",
+  "0016_conference_public.sql",
+  "0017_event_web_page.sql",
+  "0018_event_speakers.sql",
+  "0019_one_chapter.sql",
+  "0020_site_item_on_shelf.sql",
+  "0021_site_item_dates.sql",
+  "0022_person_post_nominals.sql",
+  "0023_operator_resets.sql",
+  "0024_person_status_dated_offices.sql",
+  "0025_registration.sql",
+  "0026_audit_log_index.sql",
+  "0027_person_emails.sql",
+  "0028_task_assignee.sql",
+  "0029_tags_segments.sql",
+  "0030_person_forgotten.sql",
+  "0031_safe_environment.sql",
+  "0032_site_item_section_order.sql",
+  "0033_ticket_payment_link.sql",
+  "0034_registration_details.sql",
+  "0035_registration_safety.sql",
+  "0036_homepage_control.sql",
+  "0037_site_item_theme.sql",
+  "0038_payments_intent_uq.sql",
+  "0039_two_factor.sql",
+];
+
+/**
+ * @param {string} sql
+ * @returns {string}
+ */
+function sha256(sql) {
+  return sha256Migration(sql);
+}
 
 /**
  * @param {string} dir
@@ -368,6 +421,83 @@ test("an unnumbered sql file directly in migrations fails the guard", () => {
 });
 
 test("the real migrations folder has no guarded violation", () => {
-  const violations = guardMigrationDir(join(projectRoot(), "migrations"));
+  const violations = guardMigrationDir(join(projectRoot(), "migrations"), readMigrationBaseline());
   assert.deepEqual(violations, []);
+});
+
+test("the migration baseline only grows", () => {
+  const baseline = readMigrationBaseline();
+  const dir = join(projectRoot(), "migrations");
+  for (const name of BASELINE_FILES) {
+    assert.equal(typeof baseline[name], "string", name);
+    const hash = sha256Migration(readFileSync(join(dir, name)));
+    assert.equal(baseline[name], hash, name);
+  }
+  for (const [name, hash] of Object.entries(baseline)) {
+    const onDisk = sha256Migration(readFileSync(join(dir, name)));
+    assert.equal(onDisk, hash, name);
+  }
+  assert.equal(Object.hasOwn(baseline, "auth/0001_auth.sql"), false);
+});
+
+test("a baseline hash is the same for LF and CRLF", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-eol-"));
+  const text = "create table if not exists notes (id text);\n";
+  const lf = join(dir, "lf.sql");
+  const crlf = join(dir, "crlf.sql");
+  writeFileSync(lf, text);
+  writeFileSync(crlf, text.replace(/\n/g, "\r\n"));
+  assert.equal(sha256Migration(readFileSync(lf)), sha256Migration(readFileSync(crlf)));
+});
+
+test("an edited baseline file must not change", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-edit-"));
+  const original = "create table if not exists notes (id text);\n";
+  writeSql(dir, "0001_old.sql", original);
+  const baseline = { "0001_old.sql": sha256(original) };
+  writeSql(dir, "0001_old.sql", "create table if not exists notes (id text); \n");
+  const found = guardMigrationDir(dir, baseline);
+  assert.ok(found.some((row) => row.form === "0001_old.sql has already run and must not change."));
+});
+
+test("a deleted baseline file must not change", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-gone-"));
+  const baseline = { "0001_old.sql": sha256("create table if not exists notes (id text);\n") };
+  const found = guardMigrationDir(dir, baseline);
+  assert.deepEqual(found, [
+    { file: "0001_old.sql", line: 1, form: "0001_old.sql has already run and must not change." },
+  ]);
+});
+
+test("a new file numbered 0005 must be numbered above the baseline", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-low-"));
+  const original = "create table if not exists notes (id text);\n";
+  writeSql(dir, "0039_done.sql", original);
+  writeSql(dir, "0005_extra.sql", "create table if not exists extra (id text);\n");
+  const baseline = { "0039_done.sql": sha256(original) };
+  const found = guardMigrationDir(dir, baseline);
+  assert.ok(found.some((row) => row.form === "0005_extra.sql must be numbered above 0039."));
+});
+
+test("a new file numbered 0040 with a forbidden statement is rejected", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-forbid-"));
+  const original = "create table if not exists notes (id text);\n";
+  writeSql(dir, "0039_done.sql", original);
+  writeSql(dir, "0040_bad.sql", "delete from persons;\n");
+  const baseline = { "0039_done.sql": sha256(original) };
+  const found = guardMigrationDir(dir, baseline);
+  assert.equal(
+    found.some((row) => row.form.includes("must be numbered above")),
+    false,
+  );
+  assert.ok(found.some((row) => row.file === "0040_bad.sql" && row.form === "delete"));
+});
+
+test("a new clean file numbered 0040 passes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-guard-clean-"));
+  const original = "create table if not exists notes (id text);\n";
+  writeSql(dir, "0039_done.sql", original);
+  writeSql(dir, "0040_ok.sql", "create table if not exists extra (id text);\n");
+  const baseline = { "0039_done.sql": sha256(original) };
+  assert.deepEqual(guardMigrationDir(dir, baseline), []);
 });

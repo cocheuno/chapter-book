@@ -44,14 +44,14 @@ import {
   signUpAllowed,
   type SignUpInvite,
 } from "../crm/operator-rules";
-import { ensureDbReady, getPglite, getSql } from "../db";
+import { dbSource, ensureDbReady, getPglite, getSql } from "../db";
 import { brokerSignInEnabled } from "./broker-rules";
 import { emailAndPasswordEnabled } from "./email-password";
 import { isHosted, trustedOriginsFor } from "./hosted-rules";
 import { markResetsUsed, storeResetToken } from "./reset-store.server";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { GROK_PROVIDERS } from "./providers";
-import { pgliteDialect } from "./pglite-dialect";
+import { pgliteDialect, refusedDialect } from "./pglite-dialect";
 import {
   GROK_ISSUER_DEFAULT,
   PREVIEW_ALLOWED_HOSTS,
@@ -155,10 +155,13 @@ const grokUserInfoUrl = `${issuerBase}/api/auth/oauth2/userinfo`;
 // embedded PGLite (preview) via a Kysely dialect — so Better Auth persists to the
 // SAME DB as app data, including email/password users. Both use the Better Auth
 // schema from `migrations/auth/0001_auth.sql`, copied into `migrations/` when
-// the app turns sign-in on.
-const database = databaseUrl
-  ? new Pool({ connectionString: databaseUrl })
-  : { dialect: pgliteDialect(() => getPglite()), type: "postgres" as const };
+// the app turns sign-in on. A refused preview does not build a pool from the URL.
+const database =
+  dbSource === "refused"
+    ? { dialect: refusedDialect(), type: "postgres" as const }
+    : databaseUrl
+      ? new Pool({ connectionString: databaseUrl })
+      : { dialect: pgliteDialect(() => getPglite()), type: "postgres" as const };
 
 /** Session token cookie name — also read by the live-preview popup completion page. */
 export const SESSION_TOKEN_COOKIE = "__Host-grok-auth.session_token";

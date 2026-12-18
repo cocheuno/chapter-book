@@ -116,6 +116,7 @@ The first person to sign in on the **empty** hosted book is founder **admin**. A
 - **A preview built from `main` gets no copy.** Its build and its running site both use **production**. Neon never makes a `preview/main` branch.
   - On 2026-10-03, a redeploy of a `main` preview with the old flag-only guard ran `scripts/migrate.mjs` against production. Nothing was applied (`[migrate] up to date.`).
   - The guard now skips such builds with `[migrate] WARNING … production's`.
+  - The running app refuses that database too. A server function and sign-in fail with "This preview is not connected to a preview database." and the app does not open a connection. The fix is the same as for the migrator (H1 step 3).
   - **Do not edit content on a preview of `main`: it is the live database.**
 - A preview built **before** 2026-10-03 also reads and writes **production**. Do not edit content on one; redeploy it first.
 - Vercel redacts full database hosts in build logs (`[REDACTED]`). That is why the migrate line prints only the endpoint id (`ep-…`).
