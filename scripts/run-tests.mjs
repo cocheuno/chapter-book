@@ -19,6 +19,7 @@ const SCRIPT_TESTS = [
   "scripts/migration-guard.test.mjs",
   "scripts/migration-plan.test.mjs",
   "scripts/migrations-apply.test.mjs",
+  "scripts/node-version.test.mjs",
   "scripts/privacy-check.test.mjs",
 ];
 
