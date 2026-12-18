@@ -18,6 +18,7 @@ const SCRIPT_TESTS = [
   "scripts/content-snapshot.test.mjs",
   "scripts/migration-guard.test.mjs",
   "scripts/migration-plan.test.mjs",
+  "scripts/migrations-apply.test.mjs",
   "scripts/privacy-check.test.mjs",
 ];
 

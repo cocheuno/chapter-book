@@ -17,8 +17,33 @@ import {
   type QueryResult,
   type TransactionSettings,
 } from "kysely";
+import { PREVIEW_DATABASE_REFUSED } from "../database-source";
 
 type Client = PGlite;
+
+/**
+ * Better Auth dialect that rejects every connection. Used when a preview is
+ * pointed at production: no pool is built and no query is sent.
+ */
+export function refusedDialect(): Dialect {
+  const fail = (): Promise<never> => Promise.reject(new Error(PREVIEW_DATABASE_REFUSED));
+  const driver: Driver = {
+    init: async () => {},
+    acquireConnection: fail,
+    releaseConnection: async () => {},
+    beginTransaction: fail,
+    commitTransaction: fail,
+    rollbackTransaction: fail,
+    destroy: async () => {},
+  };
+  return {
+    createAdapter: () => new PostgresAdapter(),
+    createDriver: () => driver,
+    createQueryCompiler: (): QueryCompiler => new PostgresQueryCompiler(),
+    createIntrospector: (db: Kysely<unknown>): DatabaseIntrospector =>
+      new PostgresIntrospector(db),
+  };
+}
 
 /** Factory used by `auth/server.ts`: `pgliteDialect(() => getPglite())`. */
 export function pgliteDialect(

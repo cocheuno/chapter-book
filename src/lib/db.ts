@@ -1,9 +1,9 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
-import { databaseSource } from "./database-source";
+import { databaseSource, PREVIEW_DATABASE_REFUSED } from "./database-source";
 import { busyError, runInTransaction, runSavepoint, savepointName } from "./transaction-rules";
 
 /** Which database backend is active. */
-export type DbSource = "neon" | "pglite" | "missing";
+export type DbSource = "neon" | "pglite" | "missing" | "refused";
 
 // An empty/whitespace DATABASE_URL (an easy misconfig in deploy UIs) must mean
 // "unset" — otherwise production would silently run on the PGLite fallback.
@@ -15,12 +15,20 @@ const databaseUrl =
 /**
  * Active backend: real **Neon** when `DATABASE_URL` is set. A hosted deployment
  * (`VERCEL_ENV` set) with no database URL is "missing" and refuses queries.
- * Otherwise a local embedded **PGLite** so the workspace preview still runs.
+ * A preview whose URL is production's endpoint, or that cannot show a different
+ * Neon endpoint, is "refused" and never opens a pool. Otherwise a local
+ * embedded **PGLite** so the workspace preview still runs.
  */
 export const dbSource: DbSource = databaseSource({
   databaseUrl,
   vercelEnv: typeof process !== "undefined" ? process.env.VERCEL_ENV : undefined,
+  productionEndpoint:
+    typeof process !== "undefined" ? process.env.PRODUCTION_DB_ENDPOINT : undefined,
 });
+
+function refuseClosed(): void {
+  if (dbSource === "refused") throw new Error(PREVIEW_DATABASE_REFUSED);
+}
 
 /**
  * Minimal shared SQL surface, satisfied by both Neon and PGLite. Both the
@@ -101,6 +109,10 @@ function toSql(run: Run): Sql {
 }
 
 function createNeonSql(): Promise<Sql> {
+  refuseClosed();
+  if (dbSource !== "neon") {
+    return Promise.reject(new Error("DATABASE_URL is not set on this deployment."));
+  }
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
     // pooled endpoint. One pool per process; warm serverless instances reuse it.
@@ -193,6 +205,7 @@ async function createSql(): Promise<Sql> {
         "or a server route loader, never from client code.",
     );
   }
+  refuseClosed();
   if (dbSource === "missing") {
     throw new Error("DATABASE_URL is not set on this deployment.");
   }
@@ -221,6 +234,7 @@ export function getSql(): Promise<Sql> {
  * Kysely dialect). Throws when `DATABASE_URL` is set (that path uses Neon).
  */
 export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite> {
+  refuseClosed();
   if (dbSource !== "pglite") {
     throw new Error("getPglite() is only available on the PGLite fallback (no DATABASE_URL)");
   }
@@ -236,6 +250,7 @@ export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite
  * unchanged. Inside `fn`, use only the `tx` argument.
  */
 export async function withTransaction<T>(fn: (tx: Sql) => Promise<T>): Promise<T> {
+  refuseClosed();
   if (dbSource === "missing") {
     throw new Error("DATABASE_URL is not set on this deployment.");
   }

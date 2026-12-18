@@ -2,16 +2,27 @@
 /**
  * Fail new migrations that would change existing data (Rule 1).
  *
- * Only files in migrations/ numbered 0019 and up are checked. migrations/auth/
- * is not checked. Guarded files also reject dollar quotes, do blocks, execute,
- * create function/procedure/trigger/rule, copy, grant, revoke, alter ... owner
- * to, and set role. A .sql file directly in migrations/ must be named
- * NNNN_name.sql. Tables created in auth/, and in every
- * migration numbered below the file being checked, already exist: a later
- * create table if not exists does not make them new. Comments and '...'
- * string literals are blanked before matching, and line numbers stay on the
- * original text.
+ * scripts/migration-baseline.json maps each migration that has already run
+ * (0001 through 0039, not migrations/auth/) to the SHA-256 of its bytes. The
+ * baseline only grows: a later package adds its new file, and does not change
+ * or remove an entry. A listed file whose bytes differ, or that is missing, is
+ * "<name> has already run and must not change."
+ *
+ * A file that is not in the baseline is checked with the statement rules
+ * whatever its number, and its number must be higher than the highest number
+ * in the baseline. Files already in the baseline and numbered below 0019 stay
+ * exempt from the statement rules. migrations/auth/ is not in the baseline and
+ * is not checked.
+ *
+ * Guarded files also reject dollar quotes, do blocks, execute, create
+ * function/procedure/trigger/rule, copy, grant, revoke, alter ... owner to,
+ * and set role. A .sql file directly in migrations/ must be named
+ * NNNN_name.sql. Tables created in auth/, and in every migration numbered
+ * below the file being checked, already exist: a later create table if not
+ * exists does not make them new. Comments and '...' string literals are
+ * blanked before matching, and line numbers stay on the original text.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -330,13 +341,61 @@ function tablesCreatedBy(sql) {
 }
 
 /**
- * Top-level files numbered 0019 and up are checked. Every numbered file below
- * the one being checked, and every file in auth/, supplies tables that already
- * exist. A create table in the checked file is new only when that name is absent.
+ * SHA-256 hex of a file's bytes.
+ * @param {string} path
+ * @returns {string}
+ */
+function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/**
+ * The committed pin of migrations that have already run. The object only grows.
+ * @returns {Record<string, string>}
+ */
+export function readMigrationBaseline() {
+  const path = join(dirname(fileURLToPath(import.meta.url)), "migration-baseline.json");
+  const parsed = JSON.parse(readFileSync(path, "utf8"));
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("migration-baseline.json must be an object");
+  }
+  return parsed;
+}
+
+/**
+ * @param {Record<string, string>} baseline
+ * @returns {number}
+ */
+function highestBaselineNumber(baseline) {
+  let highest = 0;
+  for (const name of Object.keys(baseline)) {
+    const number = migrationNumber(name);
+    if (number !== null && number > highest) highest = number;
+  }
+  return highest;
+}
+
+/**
+ * @param {string} name
+ * @returns {{ file: string, line: number, form: string }}
+ */
+function mustNotChange(name) {
+  return { file: name, line: 1, form: `${name} has already run and must not change.` };
+}
+
+/**
+ * Top-level migrations are checked. When `baseline` is omitted, only files
+ * numbered 0019 and up are statement-checked (fixture tests). The CLI and the
+ * real-folder test pass the baseline: a pinned file must keep its bytes, a new
+ * file is statement-checked whatever its number, and that number must be above
+ * the highest pinned number. Pinned files numbered below 0019 stay exempt from
+ * the statement rules. Every numbered file below the one being checked, and
+ * every file in auth/, supplies tables that already exist.
  * @param {string} dir
+ * @param {Record<string, string> | undefined} [baseline]
  * @returns {Array<{ file: string, line: number, form: string }>}
  */
-export function guardMigrationDir(dir) {
+export function guardMigrationDir(dir, baseline) {
   /** @type {Array<{ file: string, line: number, form: string }>} */
   const violations = [];
   const sqlFiles = readdirSync(dir, { withFileTypes: true })
@@ -370,8 +429,33 @@ export function guardMigrationDir(dir) {
     }
   }
 
+  const pinned = baseline ?? null;
+  if (pinned) {
+    const highestLabel = String(highestBaselineNumber(pinned)).padStart(4, "0");
+    for (const name of Object.keys(pinned).sort((a, b) => a.localeCompare(b))) {
+      const path = join(dir, name);
+      if (!existsSync(path) || sha256File(path) !== pinned[name]) {
+        violations.push(mustNotChange(name));
+      }
+    }
+    for (const name of sqlFiles) {
+      if (Object.hasOwn(pinned, name)) continue;
+      const number = migrationNumber(name);
+      if (number === null || number <= highestBaselineNumber(pinned)) {
+        violations.push({
+          file: name,
+          line: 1,
+          form: `${name} must be numbered above ${highestLabel}.`,
+        });
+      }
+    }
+  }
+
   for (const name of top) {
-    if (!isGuardedMigration(name)) continue;
+    const exempt = pinned
+      ? Object.hasOwn(pinned, name) && !isGuardedMigration(name)
+      : !isGuardedMigration(name);
+    if (exempt) continue;
     const number = migrationNumber(name);
     const earlier = new Set(authTables);
     for (const other of top) {
@@ -379,6 +463,14 @@ export function guardMigrationDir(dir) {
       for (const table of createdByFile.get(other)) earlier.add(table);
     }
     violations.push(...findForbiddenSql(name, readFileSync(join(dir, name), "utf8"), earlier));
+  }
+  if (pinned) {
+    for (const name of sqlFiles) {
+      if (migrationNumber(name) !== null || Object.hasOwn(pinned, name)) continue;
+      violations.push(
+        ...findForbiddenSql(name, readFileSync(join(dir, name), "utf8"), new Set(authTables)),
+      );
+    }
   }
   return violations;
 }
@@ -388,10 +480,10 @@ function repoMigrationsDir() {
 }
 
 if (isMainModule(import.meta.url)) {
-  const violations = guardMigrationDir(repoMigrationsDir());
+  const violations = guardMigrationDir(repoMigrationsDir(), readMigrationBaseline());
   if (violations.length) {
     for (const violation of violations) console.error(formatViolation(violation));
     process.exit(1);
   }
-  console.log("migration-guard: no forbidden statements in migrations numbered 0019 and up");
+  console.log("migration-guard: baseline matches, and new migrations have no forbidden statements");
 }

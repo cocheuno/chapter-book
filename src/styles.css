@@ -98,13 +98,13 @@
 .announcement-html * {
   position: static !important;
   transform: none !important;
-  translate: none !important;
   float: none !important;
 }
-/* Not in the rule above: the build folds these into the transform shorthand. */
+/* scale and rotate fold into transform. translate stays its own declaration. */
 .announcement-html :where(*) {
   scale: none !important;
   rotate: none !important;
+  translate: none !important;
 }
 
 @media (max-width: 639px) {
