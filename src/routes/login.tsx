@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { DeploymentBanner } from "@/components/deployment-banner";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/field";
+import { WRONG_CODE_MESSAGE, signInErrorMessage, twoStepCodeMessage } from "@/lib/auth/two-step-messages";
 import { newPasswordError, resetErrorMessage } from "@/lib/crm/operator-rules";
 import { acceptInvite, getLoginState, peekInvite } from "@/lib/crm/operators";
 
@@ -30,6 +31,8 @@ function Login() {
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordAgain, setNewPasswordAgain] = useState("");
   const [passwordChanged, setPasswordChanged] = useState(false);
+  const [challenge, setChallenge] = useState<null | "code" | "backup">(null);
+  const [code, setCode] = useState("");
 
   const opening = Boolean(invite) || founder;
 
@@ -106,7 +109,12 @@ function Login() {
         if (r.error) throw new Error(r.error.message || "Could not create the sign-in");
       } else {
         const r = await authClient.signIn.email({ email, password });
-        if (r.error) throw new Error(r.error.message || "Could not sign in");
+        if (r.error) throw new Error(signInErrorMessage(r.error));
+        if (r.data && "twoFactorRedirect" in r.data && r.data.twoFactorRedirect) {
+          setCode("");
+          setChallenge("code");
+          return;
+        }
       }
       if (inviteToken) {
         try {
@@ -133,7 +141,7 @@ function Login() {
           <BookOpen className="size-8 text-bronze" />
           <h1 className="font-display text-3xl tracking-tight">Chapter Book</h1>
           <p className="text-pretty text-ink-soft">
-            For chapter leadership. Ask an admin for an invite. Two-factor sign-in comes later.
+            For chapter leadership. Ask an admin for an invite.
           </p>
         </div>
         {!ready ? (
@@ -175,6 +183,79 @@ function Login() {
             {passwordChanged && (
               <p className="text-sm text-ink-soft">Your password is changed. Sign in with it.</p>
             )}
+            {challenge ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setErr(null);
+                  setBusy(true);
+                  try {
+                    const trimmed = code.trim();
+                    const r =
+                      challenge === "backup"
+                        ? await authClient.twoFactor.verifyBackupCode({ code: trimmed })
+                        : await authClient.twoFactor.verifyTotp({ code: trimmed });
+                    if (r.error) {
+                      setErr(twoStepCodeMessage(r.error));
+                      return;
+                    }
+                    window.location.href = "/";
+                  } catch {
+                    setErr(WRONG_CODE_MESSAGE);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <h2 className="font-display text-xl">Two-step sign-in</h2>
+                <div>
+                  <Label htmlFor="code">
+                    {challenge === "backup" ? "Backup code" : "Code from your authenticator app"}
+                  </Label>
+                  <Input
+                    id="code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                    autoComplete="one-time-code"
+                    inputMode={challenge === "backup" ? "text" : "numeric"}
+                    maxLength={challenge === "backup" ? 32 : 6}
+                  />
+                </div>
+                {err && <p className="text-sm text-danger">{err}</p>}
+                <Button type="submit" className="w-full" disabled={busy}>
+                  Continue
+                </Button>
+                <p className="text-center text-sm">
+                  <button
+                    type="button"
+                    className="text-ink-soft underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setErr(null);
+                      setCode("");
+                      setChallenge(challenge === "backup" ? "code" : "backup");
+                    }}
+                  >
+                    {challenge === "backup" ? "Use an authenticator code instead" : "Use a backup code instead"}
+                  </button>
+                </p>
+                <p className="text-center text-sm">
+                  <button
+                    type="button"
+                    className="text-ink-soft underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setErr(null);
+                      setCode("");
+                      setChallenge(null);
+                    }}
+                  >
+                    Back
+                  </button>
+                </p>
+              </form>
+            ) : (
+              <>
             {inviteNote && <p className="text-sm text-danger">{inviteNote}</p>}
             {invite && (
               <p className="text-sm text-ink-soft">
@@ -221,6 +302,8 @@ function Login() {
                 {opening ? (founder && !invite ? "Open the book" : "Accept invite") : "Sign in"}
               </Button>
             </form>
+              </>
+            )}
             <p className="text-center text-sm">
               <a
                 href="https://scs-wisconsin-usa.org/"

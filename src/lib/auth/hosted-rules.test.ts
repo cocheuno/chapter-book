@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isHosted, trustedOriginsFor } from "./hosted-rules.ts";
+import { isHosted, trustedOriginsFor, twoFactorRequired } from "./hosted-rules.ts";
 
 const localDevOrigins = ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"];
 const previewAllowedHosts = ["*.preview.example"];
@@ -17,6 +17,34 @@ describe("isHosted", () => {
     assert.equal(isHosted({ vercelEnv: "production" }), true);
     assert.equal(isHosted({ betterAuthUrl: "https://chapter.example" }), true);
     assert.equal(isHosted({ vercelEnv: "preview", betterAuthUrl: "https://chapter.example" }), true);
+  });
+});
+
+describe("twoFactorRequired", () => {
+  it("treats on as required in any environment", () => {
+    assert.equal(twoFactorRequired({ flag: "on" }), true);
+    assert.equal(twoFactorRequired({ flag: "ON", vercelEnv: "preview" }), true);
+    assert.equal(twoFactorRequired({ flag: "  On  ", vercelEnv: "production" }), true);
+    assert.equal(twoFactorRequired({ flag: "on", vercelEnv: "" }), true);
+  });
+
+  it("treats off as not required in any environment", () => {
+    assert.equal(twoFactorRequired({ flag: "off", vercelEnv: "production" }), false);
+    assert.equal(twoFactorRequired({ flag: "OFF", vercelEnv: "preview" }), false);
+    assert.equal(twoFactorRequired({ flag: "  off  " }), false);
+  });
+
+  it("requires two-step sign-in only on production when the flag is blank or something else", () => {
+    assert.equal(twoFactorRequired({ vercelEnv: "production" }), true);
+    assert.equal(twoFactorRequired({ flag: "", vercelEnv: "production" }), true);
+    assert.equal(twoFactorRequired({ flag: "   ", vercelEnv: "production" }), true);
+    assert.equal(twoFactorRequired({ flag: "yes", vercelEnv: "production" }), true);
+    assert.equal(twoFactorRequired({ vercelEnv: "preview" }), false);
+    assert.equal(twoFactorRequired({ flag: "", vercelEnv: "preview" }), false);
+    assert.equal(twoFactorRequired({ vercelEnv: "development" }), false);
+    assert.equal(twoFactorRequired({ vercelEnv: "Production" }), false);
+    assert.equal(twoFactorRequired({}), false);
+    assert.equal(twoFactorRequired({ vercelEnv: undefined, flag: undefined }), false);
   });
 });
 

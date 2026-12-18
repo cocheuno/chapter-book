@@ -70,8 +70,10 @@ export const listOperators = createServerFn({ method: "GET" })
         disabled_at: string | null;
         created_at: string;
         name: string | null;
+        twoFactorEnabled: boolean | null;
       }>`
-        select m.user_id, m.role, m.disabled_at, m.created_at, u.name
+        select m.user_id, m.role, m.disabled_at, m.created_at, u.name,
+          u."twoFactorEnabled" as "twoFactorEnabled"
         from chapter_members m
         left join "user" u on u.id = m.user_id
         where m.chapter_id = ${m.chapterId}
@@ -87,6 +89,7 @@ export const listOperators = createServerFn({ method: "GET" })
           email: null,
           reset_created_at: null,
           reset_used_at: null,
+          twoFactorEnabled: row.twoFactorEnabled === true,
         })),
         invites: [],
         unassigned: [],
@@ -103,8 +106,10 @@ export const listOperators = createServerFn({ method: "GET" })
       name: string | null;
       reset_created_at: string | null;
       reset_used_at: string | null;
+      twoFactorEnabled: boolean | null;
     }>`
       select m.user_id, m.role, m.disabled_at, m.created_at, u.email, u.name,
+        u."twoFactorEnabled" as "twoFactorEnabled",
         (
           select to_char(max(r.created_at), 'YYYY-MM-DD')
           from operator_resets r
@@ -145,7 +150,13 @@ export const listOperators = createServerFn({ method: "GET" })
             order by u.email
           `
         : [];
-    return { members, invites, unassigned, selfId: m.userId, role: m.role };
+    return {
+      members: members.map((row) => ({ ...row, twoFactorEnabled: row.twoFactorEnabled === true })),
+      invites,
+      unassigned,
+      selfId: m.userId,
+      role: m.role,
+    };
   });
 
 /** Claim the invite for the signed-in user. The token, not the email alone, grants the role. */
@@ -445,6 +456,37 @@ export const setOperatorDisabled = createServerFn({ method: "POST" })
       });
     }
     return { ok: true };
+  });
+
+/** Admin-only. Ends the target's sessions. Does not record the setup key or backup codes. */
+export const resetOperatorTwoFactor = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ userId: z.string().min(1) }).parse)
+  .handler(async ({ context, data }) => {
+    const m = await loadMember(context.userId);
+    assertAdmin(m.role);
+    if (data.userId === m.userId) throw new Error("You cannot reset your own two-step sign-in.");
+    return withTransaction(async (tx) => {
+      const rows = await tx<{ email: string | null }>`
+        select u.email
+        from chapter_members m
+        left join "user" u on u.id = m.user_id
+        where m.user_id = ${data.userId} and m.chapter_id = ${m.chapterId}
+      `;
+      if (!rows[0]) throw new Error("Operator not found.");
+      await tx`delete from "twoFactor" where "userId" = ${data.userId}`;
+      await tx`update "user" set "twoFactorEnabled" = false where id = ${data.userId}`;
+      await tx`delete from "session" where "userId" = ${data.userId}`;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "two_factor_reset",
+        entity: "operator",
+        entityId: data.userId,
+        detail: { email: rows[0].email ?? "" },
+      });
+      return { ok: true };
+    });
   });
 
 /** Admin-only. Ends every sign-in. Browsers may keep a cached cookie for 5 minutes. */

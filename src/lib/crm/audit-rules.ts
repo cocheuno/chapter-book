@@ -9,6 +9,7 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   role_changed: { label: "Role changed", group: "operators" },
   operator_disabled: { label: "Operator disabled", group: "operators" },
   operator_restored: { label: "Operator restored", group: "operators" },
+  two_factor_reset: { label: "Two-step sign-in reset", group: "operators" },
   reset_link_created: { label: "Reset link created", group: "operators" },
   account_removed: { label: "Account removed", group: "operators" },
   sessions_revoked: { label: "Sessions revoked", group: "operators" },
@@ -126,6 +127,7 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
     case "invite_revoked":
     case "operator_disabled":
     case "operator_restored":
+    case "two_factor_reset":
     case "reset_link_created":
     case "account_removed":
       return text(row.email);

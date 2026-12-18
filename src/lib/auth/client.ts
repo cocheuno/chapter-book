@@ -1,3 +1,4 @@
+import { twoFactorClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { runPreSignInSignOut, runSignOut } from "../../../scripts/sign-out-plan.mjs";
 import { clearNavStorage } from "@/lib/nav/nav-store";
@@ -25,6 +26,7 @@ export const authClient = createAuthClient({
       return ctx;
     },
   },
+  plugins: [twoFactorClient()],
 });
 
 /**

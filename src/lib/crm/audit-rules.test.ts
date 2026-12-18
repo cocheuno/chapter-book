@@ -92,6 +92,8 @@ describe("AUDIT_ACTIONS", () => {
     }
     assert.deepEqual(actionsInGroup("exports"), ["export"]);
     assert.equal(actionsInGroup("operators").includes("role_changed"), true);
+    assert.equal(AUDIT_ACTIONS.two_factor_reset.label, "Two-step sign-in reset");
+    assert.equal(AUDIT_ACTIONS.two_factor_reset.group, "operators");
     assert.equal(actionsInGroup("mail").includes("export"), false);
     assert.deepEqual(actionsInGroup("people"), [
       "person_merged",

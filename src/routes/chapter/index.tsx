@@ -12,6 +12,7 @@ import {
   inviteOperator,
   listOperators,
   removeUnassignedAccount,
+  resetOperatorTwoFactor,
   revokeInvite,
   setOperatorDisabled,
   setOperatorRole,
@@ -100,13 +101,16 @@ function ChapterInner() {
   return (
     <div className="mx-auto max-w-2xl space-y-10">
       <div>
-        {isAdmin ? (
-          <p className="mb-2">
+        <p className="mb-2 flex flex-wrap gap-4">
+          {isAdmin ? (
             <Link to="/chapter/activity" className="text-sm text-bronze hover:underline">
               Activity
             </Link>
-          </p>
-        ) : null}
+          ) : null}
+          <Link to="/account/security" className="text-sm text-bronze hover:underline">
+            Two-step sign-in
+          </Link>
+        </p>
         <h1 className="font-display text-3xl">Chapter</h1>
         <p className="text-ink-soft">You are {m.role}. Mailbox, operators, and the lists that fill the dropdowns.</p>
       </div>
@@ -124,11 +128,15 @@ function ChapterInner() {
               <div>
                 <p className="font-medium">{row.name || row.email || row.user_id}</p>
                 <p className="text-sm text-muted">
-                  {row.email}
-                  {row.disabled_at ? " · disabled" : ""}
-                  {row.user_id === ops?.selfId ? " · you" : ""}
-                  {row.reset_created_at ? ` · reset link ${row.reset_created_at}` : ""}
-                  {row.reset_used_at ? " (used)" : ""}
+                  {[
+                    row.email,
+                    row.twoFactorEnabled ? "Two-step: on" : "Two-step: off",
+                    row.disabled_at ? "disabled" : "",
+                    row.user_id === ops?.selfId ? "you" : "",
+                    row.reset_created_at ? `reset link ${row.reset_created_at}${row.reset_used_at ? " (used)" : ""}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
               {isAdmin ? (
@@ -168,6 +176,30 @@ function ChapterInner() {
                   >
                     {row.disabled_at ? "Restore" : "Disable"}
                   </Button>
+                  {row.twoFactorEnabled && row.user_id !== ops?.selfId ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={async () => {
+                        if (
+                          !window.confirm(
+                            "Reset two-step sign-in for this operator? They will be signed out, and the next sign-in needs only the password.",
+                          )
+                        ) {
+                          return;
+                        }
+                        try {
+                          await resetOperatorTwoFactor({ data: { userId: row.user_id } });
+                          setOps(await listOperators());
+                          toast.success("Two-step sign-in reset");
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : "Could not reset two-step sign-in");
+                        }
+                      }}
+                    >
+                      Reset two-step sign-in
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="secondary"
