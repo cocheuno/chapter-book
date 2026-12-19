@@ -756,50 +756,51 @@ export const renameAttendee = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
-    const sql = await getSql();
-    const rows = await sql<{
-      id: string;
-      given_name: string;
-      family_name: string;
-      person_id: string | null;
-      code: string;
-    }>`
-      select a.id, a.given_name, a.family_name, a.person_id, r.code
-      from registration_attendees a
-      join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-      where a.id = ${data.attendeeId}
-        and a.chapter_id = ${member.chapterId}
-        and a.cancelled_at is null
-        and r.event_id = ${data.eventId}
-        and r.status in ('free', 'paid', 'pending')
-    `;
-    const current = rows[0];
-    if (!current) throw new Error("Attendee not found.");
-    const saved = await sql<{ id: string }>`
-      update registration_attendees set given_name = ${data.givenName}, family_name = ${data.familyName}
-      where id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
-      returning id
-    `;
-    if (!saved[0]) throw new Error("Attendee not found.");
-    const from = fullName(current.given_name, current.family_name);
-    const to = fullName(data.givenName, data.familyName);
-    await sql`
-      insert into tasks (id, chapter_id, title, due_on, status, event_id, person_id, hat)
-      values (
-        ${nid()}, ${member.chapterId},
-        ${`Registration ${current.code}: ${from} renamed to ${to}. Check the person record.`},
-        ${dueInSevenDays(member.timezone)}, ${"open"}, ${data.eventId}, ${current.person_id}, ${"secretary"}
-      )
-    `;
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "attendee_renamed",
-      entity: "registration_attendee",
-      entityId: current.id,
-      detail: { code: current.code, from, to, eventId: data.eventId },
+    return withTransaction(async (tx) => {
+      const rows = await tx<{
+        id: string;
+        given_name: string;
+        family_name: string;
+        person_id: string | null;
+        code: string;
+      }>`
+        select a.id, a.given_name, a.family_name, a.person_id, r.code
+        from registration_attendees a
+        join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
+        where a.id = ${data.attendeeId}
+          and a.chapter_id = ${member.chapterId}
+          and a.cancelled_at is null
+          and r.event_id = ${data.eventId}
+          and r.status in ('free', 'paid', 'pending')
+      `;
+      const current = rows[0];
+      if (!current) throw new Error("Attendee not found.");
+      const saved = await tx<{ id: string }>`
+        update registration_attendees set given_name = ${data.givenName}, family_name = ${data.familyName}
+        where id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
+        returning id
+      `;
+      if (!saved[0]) throw new Error("Attendee not found.");
+      const from = fullName(current.given_name, current.family_name);
+      const to = fullName(data.givenName, data.familyName);
+      await tx`
+        insert into tasks (id, chapter_id, title, due_on, status, event_id, person_id, hat)
+        values (
+          ${nid()}, ${member.chapterId},
+          ${`Registration ${current.code}: ${from} renamed to ${to}. Check the person record.`},
+          ${dueInSevenDays(member.timezone)}, ${"open"}, ${data.eventId}, ${current.person_id}, ${"secretary"}
+        )
+      `;
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "attendee_renamed",
+        entity: "registration_attendee",
+        entityId: current.id,
+        detail: { code: current.code, from, to, eventId: data.eventId },
+      });
+      return { id: current.id };
     });
-    return { id: current.id };
   });
 
 export const markRegistrationPaid = createServerFn({ method: "POST" })
@@ -1532,24 +1533,25 @@ export const markPaperConsent = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
-    const sql = await getSql();
-    const saved = await recordPaperConsent(sql, {
-      chapterId: member.chapterId,
-      eventId: data.eventId,
-      attendeeId: data.attendeeId,
-      guardianName: data.guardianName,
-      guardianPhone: data.guardianPhone,
-      receivedBy: member.userId,
+    return withTransaction(async (tx) => {
+      const saved = await recordPaperConsent(tx, {
+        chapterId: member.chapterId,
+        eventId: data.eventId,
+        attendeeId: data.attendeeId,
+        guardianName: data.guardianName,
+        guardianPhone: data.guardianPhone,
+        receivedBy: member.userId,
+      });
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "consent_received",
+        entity: "registration_attendee",
+        entityId: data.attendeeId,
+        detail: { code: saved.code, method: "paper", eventId: data.eventId },
+      });
+      return { ok: true };
     });
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "consent_received",
-      entity: "registration_attendee",
-      entityId: data.attendeeId,
-      detail: { code: saved.code, method: "paper", eventId: data.eventId },
-    });
-    return { ok: true };
   });
 
 export const getConsentDetail = createServerFn({ method: "POST" })

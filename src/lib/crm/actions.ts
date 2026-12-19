@@ -919,17 +919,18 @@ export const logTouch = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    if (data.personId) await assertPersonOpen(sql, m.chapterId, data.personId);
-    await sql`
-      insert into touches (id, chapter_id, person_id, organization_id, kind, summary, event_id, author_id)
-      values (
-        ${nid()}, ${m.chapterId}, ${data.personId ?? null}, ${data.organizationId ?? null},
-        ${data.kind}, ${data.summary.trim()}, ${data.eventId ?? null}, ${m.userId}
-      )
-    `;
-    await bumpTouch(sql, { personId: data.personId, orgId: data.organizationId });
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      if (data.personId) await assertPersonOpen(tx, m.chapterId, data.personId);
+      await tx`
+        insert into touches (id, chapter_id, person_id, organization_id, kind, summary, event_id, author_id)
+        values (
+          ${nid()}, ${m.chapterId}, ${data.personId ?? null}, ${data.organizationId ?? null},
+          ${data.kind}, ${data.summary.trim()}, ${data.eventId ?? null}, ${m.userId}
+        )
+      `;
+      await bumpTouch(tx, { personId: data.personId, orgId: data.organizationId });
+      return { ok: true };
+    });
   });
 
 export const listPartners = createServerFn({ method: "GET" })
@@ -1569,33 +1570,34 @@ export const addMissingChecklistItems = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const rows = await sql<{ type_key: string; d: string | null }>`
-      select type_key, to_char(starts_at at time zone timezone, 'YYYY-MM-DD') as d
-      from events
-      where id = ${data.eventId} and chapter_id = ${m.chapterId}
-    `;
-    if (!rows[0]) throw new Error("Event not found");
-    if (!rows[0].d) throw new Error("Set the event's date first.");
-    const existing = await sql<{ checklist_key: string | null }>`
-      select checklist_key from tasks where event_id = ${data.eventId}
-    `;
-    const missing = missingChecklistItems(
-      rows[0].type_key,
-      rows[0].d,
-      existing.map((task) => task.checklist_key),
-    );
-    for (const item of missing) {
-      await sql`
-        insert into tasks (id, chapter_id, title, due_on, status, event_id, checklist_key, hat)
-        values (
-          ${nid()}, ${m.chapterId}, ${item.title},
-          ${item.dueOn},
-          ${"open"}, ${data.eventId}, ${item.key}, ${item.hat}
-        )
+    return withTransaction(async (tx) => {
+      const rows = await tx<{ type_key: string; d: string | null }>`
+        select type_key, to_char(starts_at at time zone timezone, 'YYYY-MM-DD') as d
+        from events
+        where id = ${data.eventId} and chapter_id = ${m.chapterId}
       `;
-    }
-    return { added: missing.length };
+      if (!rows[0]) throw new Error("Event not found");
+      if (!rows[0].d) throw new Error("Set the event's date first.");
+      const existing = await tx<{ checklist_key: string | null }>`
+        select checklist_key from tasks where event_id = ${data.eventId}
+      `;
+      const missing = missingChecklistItems(
+        rows[0].type_key,
+        rows[0].d,
+        existing.map((task) => task.checklist_key),
+      );
+      for (const item of missing) {
+        await tx`
+          insert into tasks (id, chapter_id, title, due_on, status, event_id, checklist_key, hat)
+          values (
+            ${nid()}, ${m.chapterId}, ${item.title},
+            ${item.dueOn},
+            ${"open"}, ${data.eventId}, ${item.key}, ${item.hat}
+          )
+        `;
+      }
+      return { added: missing.length };
+    });
   });
 
 export const setTaskDueOn = createServerFn({ method: "POST" })
@@ -1892,60 +1894,62 @@ export const addInvite = createServerFn({ method: "POST" })
     assertEditor(m.role);
     const sql = await getSql();
     await assertChapterEvent(sql, m.chapterId, data.eventId);
-    if (data.personId) {
-      await assertPersonOpen(sql, m.chapterId, data.personId);
-      const blocked = await sql<{ status: string; dietary: string | null; display_name: string }>`
-        select status, dietary, display_name from persons where id = ${data.personId} and chapter_id = ${m.chapterId}
-      `;
-      if (!blocked[0]) throw new Error("Person not found.");
-      if (blocked[0].status === "deceased") throw new Error("This person is marked deceased.");
-      if (blocked[0].status === "do_not_contact") throw new Error("This person is marked do not contact.");
-      const already = await sql<{ id: string }>`
-        select id from participations
-        where event_id = ${data.eventId} and person_id = ${data.personId} and party_type = 'person'
-      `;
-      if (already[0]) {
-        const size = partySizeInRange(data.partySize);
-        await sql`
-          update participations set
-            party_size = ${size},
-            guest_status = 'attending',
-            coming_to_mass = ${data.comingToMass ?? true},
-            coming_to_dinner = ${data.comingToDinner ?? false},
-            coming_to_lecture = ${data.comingToLecture ?? false}
-          where id = ${already[0].id} and chapter_id = ${m.chapterId}
+    return withTransaction(async (tx) => {
+      if (data.personId) {
+        await assertPersonOpen(tx, m.chapterId, data.personId);
+        const blocked = await tx<{ status: string; dietary: string | null; display_name: string }>`
+          select status, dietary, display_name from persons where id = ${data.personId} and chapter_id = ${m.chapterId}
         `;
-        return { ok: true, updated: true };
-      }
-      const kind = data.kindKey || "guest";
-      try {
-        await sql`
-          insert into participations (
-            id, chapter_id, event_id, party_type, person_id, organization_id, kind_key, guest_status, party_size, source,
-            dietary_for_this_event, coming_to_mass, coming_to_dinner, coming_to_lecture
-          )
-          values (
-            ${nid()}, ${m.chapterId}, ${data.eventId}, ${"person"}, ${data.personId}, ${data.organizationId ?? null},
-            ${kind}, ${"attending"}, ${partySizeInRange(data.partySize)}, ${"invite"}, ${blocked[0]?.dietary ?? null},
-            ${data.comingToMass ?? true}, ${data.comingToDinner ?? false}, ${data.comingToLecture ?? false}
-          )
+        if (!blocked[0]) throw new Error("Person not found.");
+        if (blocked[0].status === "deceased") throw new Error("This person is marked deceased.");
+        if (blocked[0].status === "do_not_contact") throw new Error("This person is marked do not contact.");
+        const already = await tx<{ id: string }>`
+          select id from participations
+          where event_id = ${data.eventId} and person_id = ${data.personId} and party_type = 'person'
         `;
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new Error("That person is already on the invite list.");
-        throw err;
+        if (already[0]) {
+          const size = partySizeInRange(data.partySize);
+          await tx`
+            update participations set
+              party_size = ${size},
+              guest_status = 'attending',
+              coming_to_mass = ${data.comingToMass ?? true},
+              coming_to_dinner = ${data.comingToDinner ?? false},
+              coming_to_lecture = ${data.comingToLecture ?? false}
+            where id = ${already[0].id} and chapter_id = ${m.chapterId}
+          `;
+          return { ok: true, updated: true };
+        }
+        const kind = data.kindKey || "guest";
+        try {
+          await tx`
+            insert into participations (
+              id, chapter_id, event_id, party_type, person_id, organization_id, kind_key, guest_status, party_size, source,
+              dietary_for_this_event, coming_to_mass, coming_to_dinner, coming_to_lecture
+            )
+            values (
+              ${nid()}, ${m.chapterId}, ${data.eventId}, ${"person"}, ${data.personId}, ${data.organizationId ?? null},
+              ${kind}, ${"attending"}, ${partySizeInRange(data.partySize)}, ${"invite"}, ${blocked[0]?.dietary ?? null},
+              ${data.comingToMass ?? true}, ${data.comingToDinner ?? false}, ${data.comingToLecture ?? false}
+            )
+          `;
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new Error("That person is already on the invite list.");
+          throw err;
+        }
+      } else if (data.organizationId) {
+        const already = await tx<{ id: string }>`
+          select id from participations
+          where event_id = ${data.eventId} and organization_id = ${data.organizationId} and party_type = 'organization'
+        `;
+        if (already[0]) throw new Error("That partner is already on the invite list.");
+        await tx`
+          insert into participations (id, chapter_id, event_id, party_type, organization_id, kind_key, publicity_status, source)
+          values (${nid()}, ${m.chapterId}, ${data.eventId}, ${"organization"}, ${data.organizationId}, ${"org_publicity"}, ${"asked"}, ${"invite"})
+        `;
       }
-    } else if (data.organizationId) {
-      const already = await sql<{ id: string }>`
-        select id from participations
-        where event_id = ${data.eventId} and organization_id = ${data.organizationId} and party_type = 'organization'
-      `;
-      if (already[0]) throw new Error("That partner is already on the invite list.");
-      await sql`
-        insert into participations (id, chapter_id, event_id, party_type, organization_id, kind_key, publicity_status, source)
-        values (${nid()}, ${m.chapterId}, ${data.eventId}, ${"organization"}, ${data.organizationId}, ${"org_publicity"}, ${"asked"}, ${"invite"})
-      `;
-    }
-    return { ok: true };
+      return { ok: true };
+    });
   });
 
 export const addNamedGuest = createServerFn({ method: "POST" })
@@ -2735,18 +2739,6 @@ export const updateChapter = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const beforeRows = await sql<{
-      name: string;
-      contact_line: string | null;
-      from_name: string | null;
-      from_address: string | null;
-      reply_to: string | null;
-      timezone: string;
-    }>`
-      select name, contact_line, from_name, from_address, reply_to, timezone
-      from chapters where id = ${m.chapterId}
-    `;
     const next = {
       name: data.name.trim(),
       contact_line: data.contactLine || null,
@@ -2755,39 +2747,52 @@ export const updateChapter = createServerFn({ method: "POST" })
       reply_to: lowerEmail(data.replyTo) ?? lowerEmail(data.fromAddress),
       timezone: data.timezone || m.timezone,
     };
-    const saved = await sql<{ id: string }>`
-      update chapters set
-        name = ${next.name},
-        contact_line = ${next.contact_line},
-        from_name = ${next.from_name},
-        from_address = ${next.from_address},
-        reply_to = ${next.reply_to},
-        timezone = ${next.timezone}
-      where id = ${m.chapterId}
-      returning id
-    `;
-    const before = beforeRows[0];
-    if (saved[0] && before) {
-      const changed = changedFields(before, next, [
-        "name",
-        "contact_line",
-        "from_name",
-        "from_address",
-        "reply_to",
-        "timezone",
-      ]);
-      if (changed.length) {
-        await recordAudit(sql, {
-          chapterId: m.chapterId,
-          actor: m.userId,
-          action: "chapter_saved",
-          entity: "chapter",
-          entityId: m.chapterId,
-          detail: { changed },
-        });
+    return withTransaction(async (tx) => {
+      const beforeRows = await tx<{
+        name: string;
+        contact_line: string | null;
+        from_name: string | null;
+        from_address: string | null;
+        reply_to: string | null;
+        timezone: string;
+      }>`
+        select name, contact_line, from_name, from_address, reply_to, timezone
+        from chapters where id = ${m.chapterId}
+      `;
+      const saved = await tx<{ id: string }>`
+        update chapters set
+          name = ${next.name},
+          contact_line = ${next.contact_line},
+          from_name = ${next.from_name},
+          from_address = ${next.from_address},
+          reply_to = ${next.reply_to},
+          timezone = ${next.timezone}
+        where id = ${m.chapterId}
+        returning id
+      `;
+      const before = beforeRows[0];
+      if (saved[0] && before) {
+        const changed = changedFields(before, next, [
+          "name",
+          "contact_line",
+          "from_name",
+          "from_address",
+          "reply_to",
+          "timezone",
+        ]);
+        if (changed.length) {
+          await recordAudit(tx, {
+            chapterId: m.chapterId,
+            actor: m.userId,
+            action: "chapter_saved",
+            entity: "chapter",
+            entityId: m.chapterId,
+            detail: { changed },
+          });
+        }
       }
-    }
-    return { ok: true };
+      return { ok: true };
+    });
   });
 
 export const exportNametags = createServerFn({ method: "POST" })
@@ -2981,27 +2986,28 @@ export const addListItem = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
     const value = data.value.trim();
-    const dup = await sql<{ id: string; active: boolean }>`
-      select id, active from list_items
-      where chapter_id = ${m.chapterId} and list_key = ${data.listKey} and lower(value) = ${value.toLowerCase()}
-    `;
-    if (dup[0]) {
-      if (dup[0].active) throw new Error(`“${value}” is already on this list.`);
-      await sql`update list_items set active = true where id = ${dup[0].id}`;
-      return { id: dup[0].id, restored: true };
-    }
-    const max = await sql<{ n: number }>`
-      select coalesce(max(sort_order), -1)::int as n from list_items
-      where chapter_id = ${m.chapterId} and list_key = ${data.listKey}
-    `;
-    const id = nid();
-    await sql`
-      insert into list_items (id, chapter_id, list_key, value, sort_order)
-      values (${id}, ${m.chapterId}, ${data.listKey}, ${value}, ${(max[0]?.n ?? -1) + 1})
-    `;
-    return { id, restored: false };
+    return withTransaction(async (tx) => {
+      const dup = await tx<{ id: string; active: boolean }>`
+        select id, active from list_items
+        where chapter_id = ${m.chapterId} and list_key = ${data.listKey} and lower(value) = ${value.toLowerCase()}
+      `;
+      if (dup[0]) {
+        if (dup[0].active) throw new Error(`“${value}” is already on this list.`);
+        await tx`update list_items set active = true where id = ${dup[0].id}`;
+        return { id: dup[0].id, restored: true };
+      }
+      const max = await tx<{ n: number }>`
+        select coalesce(max(sort_order), -1)::int as n from list_items
+        where chapter_id = ${m.chapterId} and list_key = ${data.listKey}
+      `;
+      const id = nid();
+      await tx`
+        insert into list_items (id, chapter_id, list_key, value, sort_order)
+        values (${id}, ${m.chapterId}, ${data.listKey}, ${value}, ${(max[0]?.n ?? -1) + 1})
+      `;
+      return { id, restored: false };
+    });
   });
 
 export const addSuggestedListItems = createServerFn({ method: "POST" })
@@ -3010,31 +3016,32 @@ export const addSuggestedListItems = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    let added = 0;
-    for (const raw of LIST_SEEDS[data.listKey]) {
-      const value = raw.trim();
-      const dup = await sql<{ id: string; active: boolean }>`
-        select id, active from list_items
-        where chapter_id = ${m.chapterId} and list_key = ${data.listKey} and lower(value) = ${value.toLowerCase()}
-      `;
-      if (dup[0]) {
-        if (dup[0].active) continue;
-        await sql`update list_items set active = true where id = ${dup[0].id}`;
+    return withTransaction(async (tx) => {
+      let added = 0;
+      for (const raw of LIST_SEEDS[data.listKey]) {
+        const value = raw.trim();
+        const dup = await tx<{ id: string; active: boolean }>`
+          select id, active from list_items
+          where chapter_id = ${m.chapterId} and list_key = ${data.listKey} and lower(value) = ${value.toLowerCase()}
+        `;
+        if (dup[0]) {
+          if (dup[0].active) continue;
+          await tx`update list_items set active = true where id = ${dup[0].id}`;
+          added += 1;
+          continue;
+        }
+        const max = await tx<{ n: number }>`
+          select coalesce(max(sort_order), -1)::int as n from list_items
+          where chapter_id = ${m.chapterId} and list_key = ${data.listKey}
+        `;
+        await tx`
+          insert into list_items (id, chapter_id, list_key, value, sort_order)
+          values (${nid()}, ${m.chapterId}, ${data.listKey}, ${value}, ${(max[0]?.n ?? -1) + 1})
+        `;
         added += 1;
-        continue;
       }
-      const max = await sql<{ n: number }>`
-        select coalesce(max(sort_order), -1)::int as n from list_items
-        where chapter_id = ${m.chapterId} and list_key = ${data.listKey}
-      `;
-      await sql`
-        insert into list_items (id, chapter_id, list_key, value, sort_order)
-        values (${nid()}, ${m.chapterId}, ${data.listKey}, ${value}, ${(max[0]?.n ?? -1) + 1})
-      `;
-      added += 1;
-    }
-    return { added };
+      return { added };
+    });
   });
 
 export const deleteListItem = createServerFn({ method: "POST" })
@@ -3043,23 +3050,24 @@ export const deleteListItem = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const removed = await sql<{ list_key: string; value: string }>`
-      update list_items set active = false
-      where id = ${data.id} and chapter_id = ${m.chapterId} and active
-      returning list_key, value
-    `;
-    if (removed[0]) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "list_item_removed",
-        entity: "chapter",
-        entityId: m.chapterId,
-        detail: { list: removed[0].list_key, value: removed[0].value },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      const removed = await tx<{ list_key: string; value: string }>`
+        update list_items set active = false
+        where id = ${data.id} and chapter_id = ${m.chapterId} and active
+        returning list_key, value
+      `;
+      if (removed[0]) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "list_item_removed",
+          entity: "chapter",
+          entityId: m.chapterId,
+          detail: { list: removed[0].list_key, value: removed[0].value },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 export { OCCASIONS };

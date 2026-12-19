@@ -5,7 +5,7 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql } from "@/lib/db";
+import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { changedFields } from "./audit-rules";
@@ -97,12 +97,140 @@ async function ensurePublicItem(sql: Sql, chapterId: string, eventId: string) {
   return itemId;
 }
 
-export const getConferenceDesk = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .validator((eventId: string) => eventId)
-  .handler(async ({ context, data: eventId }) => {
-    const m = await loadMember(context.userId);
-    const sql = await getSql();
+async function backfillSpeakers(sql: Sql, eventId: string) {
+  const sessions = await sql<{
+    id: string;
+    public_speaker: string | null;
+    body: string | null;
+    image_id: string | null;
+    speaker_id: string | null;
+  }>`
+    select id, public_speaker, body, image_id, speaker_id
+    from event_sessions where event_id = ${eventId}
+  `;
+  const existing = await sql<{ id: string; name: string }>`
+    select id, name from event_speakers where event_id = ${eventId}
+  `;
+  for (const session of sessions) {
+    const typed = session.public_speaker?.trim();
+    if (!typed || session.speaker_id) continue;
+    const comma = typed.indexOf(",");
+    const name = (comma < 0 ? typed : typed.slice(0, comma)).trim();
+    const role = comma < 0 ? null : typed.slice(comma + 1).trim() || null;
+    if (!name) continue;
+    let speaker = existing.find((row) => row.name.trim().toLowerCase() === name.toLowerCase());
+    if (!speaker) {
+      const id = nid();
+      const max = await sql<{ n: number }>`
+        select coalesce(max(sort_order), 0)::int as n from event_speakers where event_id = ${eventId}
+      `;
+      await sql`
+        insert into event_speakers (id, event_id, name, role, body, image_id, sort_order)
+        values (${id}, ${eventId}, ${name}, ${role}, ${session.body}, ${session.image_id}, ${(max[0]?.n ?? 0) + 1})
+      `;
+      speaker = { id, name };
+      existing.push(speaker);
+    }
+    await sql`update event_sessions set speaker_id = ${speaker.id} where id = ${session.id}`;
+  }
+}
+
+const sessionShape = z.object({
+  eventId: z.string(),
+  sessionId: z.string(),
+  title: z.string().min(1),
+  room: z.string().optional(),
+  whenLabel: z.string().optional(),
+  track: z.string().optional(),
+  speaker: z.string().optional(),
+  summary: z.string().optional(),
+  body: z.string().optional(),
+  articleUrl: z.string().optional(),
+  imageId: z.string().optional(),
+  featured: z.boolean().optional(),
+  speakerId: z.string().optional(),
+  startsAt: z.string().optional(),
+});
+
+async function writeTalk(
+  sql: Sql,
+  chapterId: string,
+  conferenceId: string,
+  sessionId: string,
+  data: z.infer<typeof sessionShape>,
+  imageId: string | null,
+) {
+  const existing = await sql<{ site_item_id: string | null }>`
+    select site_item_id from event_sessions where id = ${sessionId} and event_id = ${data.eventId}
+  `;
+  let talkId = existing[0]?.site_item_id ?? null;
+  if (talkId) {
+    const shared = await sql<{ id: string }>`
+      select id from event_sessions
+      where site_item_id = ${talkId} and event_id = ${data.eventId} and id <> ${sessionId}
+    `;
+    if (shared[0]) talkId = null;
+  }
+  const title = data.title.trim();
+  const speaker = data.speaker?.trim() || null;
+  const summary = data.summary?.trim() || null;
+  const body = data.body?.trim() || null;
+  const whenLabel = data.whenLabel?.trim() || null;
+  const track = data.track?.trim() || null;
+  const articleUrl = data.articleUrl?.trim() || null;
+  const featured = data.featured ?? false;
+  if (talkId) {
+    await sql`
+      update site_items set
+        title = ${title},
+        subtitle = ${speaker},
+        summary = ${summary},
+        body = ${body},
+        when_label = ${whenLabel},
+        audience = ${track},
+        url = ${articleUrl},
+        image_id = ${imageId},
+        featured = ${featured},
+        published = ${true},
+        conference_id = ${conferenceId},
+        kind = ${"article"}
+      where id = ${talkId} and chapter_id = ${chapterId}
+    `;
+  } else {
+    talkId = nid();
+    const slug = await uniqueSlug(sql, chapterId, title);
+    await sql`
+      insert into site_items (
+        id, chapter_id, kind, title, subtitle, summary, url, when_label, audience, featured, published,
+        sort_order, slug, body, layout, conference_id, image_id, on_shelf
+      ) values (
+        ${talkId}, ${chapterId}, ${"article"}, ${title}, ${speaker}, ${summary}, ${articleUrl}, ${whenLabel},
+        ${track}, ${featured}, ${true}, ${10}, ${slug}, ${body}, ${"page"}, ${conferenceId}, ${imageId}, ${false}
+      )
+    `;
+  }
+  await sql`
+    update event_sessions set
+      title = ${title},
+      room = ${data.room?.trim() || null},
+      when_label = ${whenLabel},
+      track = ${track},
+      public_speaker = ${speaker},
+      summary = ${summary},
+      body = ${body},
+      article_url = ${articleUrl},
+      image_id = ${imageId},
+      featured = ${featured},
+      site_item_id = ${talkId}
+    where id = ${sessionId} and event_id = ${data.eventId}
+  `;
+}
+
+async function readConferenceDesk(
+  sql: Sql,
+  m: Awaited<ReturnType<typeof loadMember>>,
+  eventId: string,
+) {
     const event = await requireConference(sql, m.chapterId, eventId);
     let itemId: string | null;
     if (canWrite(m.role)) {
@@ -210,45 +338,19 @@ export const getConferenceDesk = createServerFn({ method: "GET" })
       })),
       timeZone,
     };
-  });
-
-async function backfillSpeakers(sql: Sql, eventId: string) {
-  const sessions = await sql<{
-    id: string;
-    public_speaker: string | null;
-    body: string | null;
-    image_id: string | null;
-    speaker_id: string | null;
-  }>`
-    select id, public_speaker, body, image_id, speaker_id
-    from event_sessions where event_id = ${eventId}
-  `;
-  const existing = await sql<{ id: string; name: string }>`
-    select id, name from event_speakers where event_id = ${eventId}
-  `;
-  for (const session of sessions) {
-    const typed = session.public_speaker?.trim();
-    if (!typed || session.speaker_id) continue;
-    const comma = typed.indexOf(",");
-    const name = (comma < 0 ? typed : typed.slice(0, comma)).trim();
-    const role = comma < 0 ? null : typed.slice(comma + 1).trim() || null;
-    if (!name) continue;
-    let speaker = existing.find((row) => row.name.trim().toLowerCase() === name.toLowerCase());
-    if (!speaker) {
-      const id = nid();
-      const max = await sql<{ n: number }>`
-        select coalesce(max(sort_order), 0)::int as n from event_speakers where event_id = ${eventId}
-      `;
-      await sql`
-        insert into event_speakers (id, event_id, name, role, body, image_id, sort_order)
-        values (${id}, ${eventId}, ${name}, ${role}, ${session.body}, ${session.image_id}, ${(max[0]?.n ?? 0) + 1})
-      `;
-      speaker = { id, name };
-      existing.push(speaker);
-    }
-    await sql`update event_sessions set speaker_id = ${speaker.id} where id = ${session.id}`;
-  }
 }
+
+export const getConferenceDesk = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((eventId: string) => eventId)
+  .handler(async ({ context, data: eventId }) => {
+    const m = await loadMember(context.userId);
+    if (!canWrite(m.role)) {
+      const sql = await getSql();
+      return readConferenceDesk(sql, m, eventId);
+    }
+    return withTransaction(async (tx) => readConferenceDesk(tx, m, eventId));
+  });
 
 export const saveConferenceCopy = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -265,51 +367,52 @@ export const saveConferenceCopy = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const itemId = await ensurePublicItem(sql, m.chapterId, data.eventId);
-    const before = await sql<{
-      title: string;
-      subtitle: string | null;
-      summary: string | null;
-      url: string | null;
-      body: string | null;
-      layout: string | null;
-      published: boolean;
-    }>`
-      select title, subtitle, summary, url, body, layout, published
-      from site_items where id = ${itemId} and chapter_id = ${m.chapterId}
-    `;
-    const next = {
-      title: data.title.trim(),
-      subtitle: data.headline?.trim() || null,
-      summary: data.summary?.trim() || null,
-      url: data.registerUrl?.trim() || null,
-      body: data.body?.trim() || null,
-      layout: "conference",
-      published: true,
-    };
-    await sql`
-      update site_items set
-        title = ${next.title},
-        subtitle = ${next.subtitle},
-        summary = ${next.summary},
-        url = ${next.url},
-        body = ${next.body},
-        layout = ${next.layout},
-        published = ${next.published}
-      where id = ${itemId} and chapter_id = ${m.chapterId}
-    `;
-    if (changedFields(before[0] ?? {}, next, ["title", "subtitle", "summary", "url", "body", "layout", "published"]).length) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "conference_copy_saved",
-        entity: "event",
-        entityId: data.eventId,
-        detail: { what: "copy", name: next.title },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      const itemId = await ensurePublicItem(tx, m.chapterId, data.eventId);
+      const before = await tx<{
+        title: string;
+        subtitle: string | null;
+        summary: string | null;
+        url: string | null;
+        body: string | null;
+        layout: string | null;
+        published: boolean;
+      }>`
+        select title, subtitle, summary, url, body, layout, published
+        from site_items where id = ${itemId} and chapter_id = ${m.chapterId}
+      `;
+      const next = {
+        title: data.title.trim(),
+        subtitle: data.headline?.trim() || null,
+        summary: data.summary?.trim() || null,
+        url: data.registerUrl?.trim() || null,
+        body: data.body?.trim() || null,
+        layout: "conference",
+        published: true,
+      };
+      await tx`
+        update site_items set
+          title = ${next.title},
+          subtitle = ${next.subtitle},
+          summary = ${next.summary},
+          url = ${next.url},
+          body = ${next.body},
+          layout = ${next.layout},
+          published = ${next.published}
+        where id = ${itemId} and chapter_id = ${m.chapterId}
+      `;
+      if (changedFields(before[0] ?? {}, next, ["title", "subtitle", "summary", "url", "body", "layout", "published"]).length) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "conference_copy_saved",
+          entity: "event",
+          entityId: data.eventId,
+          detail: { what: "copy", name: next.title },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 export const saveConferenceVenue = createServerFn({ method: "POST" })
@@ -325,37 +428,38 @@ export const saveConferenceVenue = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const itemId = await ensurePublicItem(sql, m.chapterId, data.eventId);
-    const imageId = await ownedImage(sql, m.chapterId, data.imageId);
-    const previous = await sql<{ title: string; when_label: string | null; location: string | null; image_id: string | null }>`
-      select title, when_label, location, image_id from site_items where id = ${itemId} and chapter_id = ${m.chapterId}
-    `;
-    const nextVenue = {
-      when_label: data.whenLabel?.trim() || null,
-      location: data.location?.trim() || null,
-      image_id: imageId,
-    };
-    await sql`
-      update site_items set
-        when_label = ${nextVenue.when_label},
-        location = ${nextVenue.location},
-        image_id = ${nextVenue.image_id}
-      where id = ${itemId} and chapter_id = ${m.chapterId}
-    `;
-    if (changedFields(previous[0] ?? {}, nextVenue, ["when_label", "location", "image_id"]).length) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "conference_venue_saved",
-        entity: "event",
-        entityId: data.eventId,
-        detail: { what: "venue", name: previous[0]?.title ?? "" },
-      });
-    }
-    const old = previous[0]?.image_id ?? null;
-    if (old && old !== imageId) await releaseUnusedImage(sql, m.chapterId, old);
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      const itemId = await ensurePublicItem(tx, m.chapterId, data.eventId);
+      const imageId = await ownedImage(tx, m.chapterId, data.imageId);
+      const previous = await tx<{ title: string; when_label: string | null; location: string | null; image_id: string | null }>`
+        select title, when_label, location, image_id from site_items where id = ${itemId} and chapter_id = ${m.chapterId}
+      `;
+      const nextVenue = {
+        when_label: data.whenLabel?.trim() || null,
+        location: data.location?.trim() || null,
+        image_id: imageId,
+      };
+      await tx`
+        update site_items set
+          when_label = ${nextVenue.when_label},
+          location = ${nextVenue.location},
+          image_id = ${nextVenue.image_id}
+        where id = ${itemId} and chapter_id = ${m.chapterId}
+      `;
+      if (changedFields(previous[0] ?? {}, nextVenue, ["when_label", "location", "image_id"]).length) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "conference_venue_saved",
+          entity: "event",
+          entityId: data.eventId,
+          detail: { what: "venue", name: previous[0]?.title ?? "" },
+        });
+      }
+      const old = previous[0]?.image_id ?? null;
+      if (old && old !== imageId) await releaseUnusedImage(tx, m.chapterId, old);
+      return { ok: true };
+    });
   });
 
 const speakerShape = z.object({
@@ -373,26 +477,27 @@ export const addConferenceSpeaker = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await requireConference(sql, m.chapterId, data.eventId);
-    const max = await sql<{ n: number }>`
-      select coalesce(max(sort_order), 0)::int as n from event_speakers where event_id = ${data.eventId}
-    `;
-    const id = nid();
-    const name = data.name.trim();
-    await sql`
-      insert into event_speakers (id, event_id, name, sort_order)
-      values (${id}, ${data.eventId}, ${name}, ${(max[0]?.n ?? 0) + 1})
-    `;
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "conference_speaker_added",
-      entity: "event",
-      entityId: data.eventId,
-      detail: { what: "speaker", name },
+    return withTransaction(async (tx) => {
+      await requireConference(tx, m.chapterId, data.eventId);
+      const max = await tx<{ n: number }>`
+        select coalesce(max(sort_order), 0)::int as n from event_speakers where event_id = ${data.eventId}
+      `;
+      const id = nid();
+      const name = data.name.trim();
+      await tx`
+        insert into event_speakers (id, event_id, name, sort_order)
+        values (${id}, ${data.eventId}, ${name}, ${(max[0]?.n ?? 0) + 1})
+      `;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "conference_speaker_added",
+        entity: "event",
+        entityId: data.eventId,
+        detail: { what: "speaker", name },
+      });
+      return { id };
     });
-    return { id };
   });
 
 export const saveConferenceSpeaker = createServerFn({ method: "POST" })
@@ -401,60 +506,61 @@ export const saveConferenceSpeaker = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await requireConference(sql, m.chapterId, data.eventId);
-    const owns = await sql<{ id: string }>`
-      select id from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
-    `;
-    if (!owns[0]) throw new Error("That speaker is not on this conference.");
-    const imageId = await ownedImage(sql, m.chapterId, data.imageId);
-    const name = data.name.trim();
-    const role = data.role?.trim() || null;
-    const body = data.body?.trim() || null;
-    const previous = await sql<{ name: string; role: string | null; body: string | null; image_id: string | null }>`
-      select name, role, body, image_id from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
-    `;
-    const nextSpeaker = { name, role, body, image_id: imageId };
-    await sql`
-      update event_speakers set
-        name = ${name},
-        role = ${role},
-        body = ${body},
-        image_id = ${imageId}
-      where id = ${data.speakerId} and event_id = ${data.eventId}
-    `;
-    const spoken = role ? `${name}, ${role}` : name;
-    await sql`
-      update event_sessions set
-        public_speaker = ${spoken},
-        body = ${body},
-        image_id = ${imageId}
-      where speaker_id = ${data.speakerId} and event_id = ${data.eventId}
-    `;
-    await sql`
-      update site_items set
-        subtitle = ${spoken},
-        body = ${body},
-        image_id = ${imageId}
-      where chapter_id = ${m.chapterId}
-        and id in (
-          select site_item_id from event_sessions
-          where speaker_id = ${data.speakerId} and event_id = ${data.eventId} and site_item_id is not null
-        )
-    `;
-    const old = previous[0]?.image_id ?? null;
-    if (old && old !== imageId) await releaseUnusedImage(sql, m.chapterId, old);
-    if (changedFields(previous[0] ?? {}, nextSpeaker, ["name", "role", "body", "image_id"]).length) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "conference_speaker_saved",
-        entity: "event",
-        entityId: data.eventId,
-        detail: { what: "speaker", name },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      await requireConference(tx, m.chapterId, data.eventId);
+      const owns = await tx<{ id: string }>`
+        select id from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
+      `;
+      if (!owns[0]) throw new Error("That speaker is not on this conference.");
+      const imageId = await ownedImage(tx, m.chapterId, data.imageId);
+      const name = data.name.trim();
+      const role = data.role?.trim() || null;
+      const body = data.body?.trim() || null;
+      const previous = await tx<{ name: string; role: string | null; body: string | null; image_id: string | null }>`
+        select name, role, body, image_id from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
+      `;
+      const nextSpeaker = { name, role, body, image_id: imageId };
+      await tx`
+        update event_speakers set
+          name = ${name},
+          role = ${role},
+          body = ${body},
+          image_id = ${imageId}
+        where id = ${data.speakerId} and event_id = ${data.eventId}
+      `;
+      const spoken = role ? `${name}, ${role}` : name;
+      await tx`
+        update event_sessions set
+          public_speaker = ${spoken},
+          body = ${body},
+          image_id = ${imageId}
+        where speaker_id = ${data.speakerId} and event_id = ${data.eventId}
+      `;
+      await tx`
+        update site_items set
+          subtitle = ${spoken},
+          body = ${body},
+          image_id = ${imageId}
+        where chapter_id = ${m.chapterId}
+          and id in (
+            select site_item_id from event_sessions
+            where speaker_id = ${data.speakerId} and event_id = ${data.eventId} and site_item_id is not null
+          )
+      `;
+      const old = previous[0]?.image_id ?? null;
+      if (old && old !== imageId) await releaseUnusedImage(tx, m.chapterId, old);
+      if (changedFields(previous[0] ?? {}, nextSpeaker, ["name", "role", "body", "image_id"]).length) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "conference_speaker_saved",
+          entity: "event",
+          entityId: data.eventId,
+          detail: { what: "speaker", name },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 export const removeConferenceSpeaker = createServerFn({ method: "POST" })
@@ -463,119 +569,29 @@ export const removeConferenceSpeaker = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await requireConference(sql, m.chapterId, data.eventId);
-    await sql`
-      update event_sessions set speaker_id = null
-      where speaker_id = ${data.speakerId} and event_id = ${data.eventId}
-    `;
-    const removed = await sql<{ name: string }>`
-      delete from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
-      returning name
-    `;
-    if (removed[0]) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "conference_speaker_removed",
-        entity: "event",
-        entityId: data.eventId,
-        detail: { what: "speaker", name: removed[0].name },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      await requireConference(tx, m.chapterId, data.eventId);
+      await tx`
+        update event_sessions set speaker_id = null
+        where speaker_id = ${data.speakerId} and event_id = ${data.eventId}
+      `;
+      const removed = await tx<{ name: string }>`
+        delete from event_speakers where id = ${data.speakerId} and event_id = ${data.eventId}
+        returning name
+      `;
+      if (removed[0]) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "conference_speaker_removed",
+          entity: "event",
+          entityId: data.eventId,
+          detail: { what: "speaker", name: removed[0].name },
+        });
+      }
+      return { ok: true };
+    });
   });
-
-const sessionShape = z.object({
-  eventId: z.string(),
-  sessionId: z.string(),
-  title: z.string().min(1),
-  room: z.string().optional(),
-  whenLabel: z.string().optional(),
-  track: z.string().optional(),
-  speaker: z.string().optional(),
-  summary: z.string().optional(),
-  body: z.string().optional(),
-  articleUrl: z.string().optional(),
-  imageId: z.string().optional(),
-  featured: z.boolean().optional(),
-  speakerId: z.string().optional(),
-  startsAt: z.string().optional(),
-});
-
-async function writeTalk(
-  sql: Sql,
-  chapterId: string,
-  conferenceId: string,
-  sessionId: string,
-  data: z.infer<typeof sessionShape>,
-  imageId: string | null,
-) {
-  const existing = await sql<{ site_item_id: string | null }>`
-    select site_item_id from event_sessions where id = ${sessionId} and event_id = ${data.eventId}
-  `;
-  let talkId = existing[0]?.site_item_id ?? null;
-  if (talkId) {
-    const shared = await sql<{ id: string }>`
-      select id from event_sessions
-      where site_item_id = ${talkId} and event_id = ${data.eventId} and id <> ${sessionId}
-    `;
-    if (shared[0]) talkId = null;
-  }
-  const title = data.title.trim();
-  const speaker = data.speaker?.trim() || null;
-  const summary = data.summary?.trim() || null;
-  const body = data.body?.trim() || null;
-  const whenLabel = data.whenLabel?.trim() || null;
-  const track = data.track?.trim() || null;
-  const articleUrl = data.articleUrl?.trim() || null;
-  const featured = data.featured ?? false;
-  if (talkId) {
-    await sql`
-      update site_items set
-        title = ${title},
-        subtitle = ${speaker},
-        summary = ${summary},
-        body = ${body},
-        when_label = ${whenLabel},
-        audience = ${track},
-        url = ${articleUrl},
-        image_id = ${imageId},
-        featured = ${featured},
-        published = ${true},
-        conference_id = ${conferenceId},
-        kind = ${"article"}
-      where id = ${talkId} and chapter_id = ${chapterId}
-    `;
-  } else {
-    talkId = nid();
-    const slug = await uniqueSlug(sql, chapterId, title);
-    await sql`
-      insert into site_items (
-        id, chapter_id, kind, title, subtitle, summary, url, when_label, audience, featured, published,
-        sort_order, slug, body, layout, conference_id, image_id, on_shelf
-      ) values (
-        ${talkId}, ${chapterId}, ${"article"}, ${title}, ${speaker}, ${summary}, ${articleUrl}, ${whenLabel},
-        ${track}, ${featured}, ${true}, ${10}, ${slug}, ${body}, ${"page"}, ${conferenceId}, ${imageId}, ${false}
-      )
-    `;
-  }
-  await sql`
-    update event_sessions set
-      title = ${title},
-      room = ${data.room?.trim() || null},
-      when_label = ${whenLabel},
-      track = ${track},
-      public_speaker = ${speaker},
-      summary = ${summary},
-      body = ${body},
-      article_url = ${articleUrl},
-      image_id = ${imageId},
-      featured = ${featured},
-      site_item_id = ${talkId}
-    where id = ${sessionId} and event_id = ${data.eventId}
-  `;
-}
 
 export const saveConferenceSession = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -583,118 +599,119 @@ export const saveConferenceSession = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const conferenceId = await ensurePublicItem(sql, m.chapterId, data.eventId);
-    let imageId = await ownedImage(sql, m.chapterId, data.imageId);
-    let speakerName: string | null = data.speaker?.trim() || null;
-    let speakerBody: string | null = data.body?.trim() || null;
-    let speakerId: string | null = null;
-    if (data.speakerId?.trim()) {
-      const people = await sql<{ id: string; name: string; role: string | null; body: string | null; image_id: string | null }>`
-        select id, name, role, body, image_id from event_speakers
-        where id = ${data.speakerId.trim()} and event_id = ${data.eventId}
-      `;
-      const person = people[0];
-      if (!person) throw new Error("That speaker is not on this conference.");
-      speakerId = person.id;
-      speakerName = person.role ? `${person.name}, ${person.role}` : person.name;
-      speakerBody = person.body;
-      imageId = person.image_id;
-    }
-    const previousRows = await sql<{
-      title: string;
-      room: string | null;
-      when_label: string | null;
-      track: string | null;
-      public_speaker: string | null;
-      summary: string | null;
-      body: string | null;
-      article_url: string | null;
-      image_id: string | null;
-      featured: boolean;
-      speaker_id: string | null;
-      starts_at: Date | string | null;
-    }>`
-      select title, room, when_label, track, public_speaker, summary, body, article_url,
-             image_id, featured, speaker_id, starts_at
-      from event_sessions where id = ${data.sessionId} and event_id = ${data.eventId}
-    `;
-    const previous = previousRows[0];
-    await writeTalk(
-      sql,
-      m.chapterId,
-      conferenceId,
-      data.sessionId,
-      { ...data, speaker: speakerName ?? undefined, body: speakerBody ?? undefined, speakerId: speakerId ?? undefined },
-      imageId,
-    );
-    let nextStarts: string | null | undefined;
-    if (data.startsAt !== undefined) {
-      const value = data.startsAt.trim();
-      if (value && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(value)) {
-        throw new Error("That start time is not valid.");
+    return withTransaction(async (tx) => {
+      const conferenceId = await ensurePublicItem(tx, m.chapterId, data.eventId);
+      let imageId = await ownedImage(tx, m.chapterId, data.imageId);
+      let speakerName: string | null = data.speaker?.trim() || null;
+      let speakerBody: string | null = data.body?.trim() || null;
+      let speakerId: string | null = null;
+      if (data.speakerId?.trim()) {
+        const people = await tx<{ id: string; name: string; role: string | null; body: string | null; image_id: string | null }>`
+          select id, name, role, body, image_id from event_speakers
+          where id = ${data.speakerId.trim()} and event_id = ${data.eventId}
+        `;
+        const person = people[0];
+        if (!person) throw new Error("That speaker is not on this conference.");
+        speakerId = person.id;
+        speakerName = person.role ? `${person.name}, ${person.role}` : person.name;
+        speakerBody = person.body;
+        imageId = person.image_id;
       }
-      nextStarts = value || null;
-      await sql`
-        update event_sessions set starts_at = ${nextStarts}::timestamptz
+      const previousRows = await tx<{
+        title: string;
+        room: string | null;
+        when_label: string | null;
+        track: string | null;
+        public_speaker: string | null;
+        summary: string | null;
+        body: string | null;
+        article_url: string | null;
+        image_id: string | null;
+        featured: boolean;
+        speaker_id: string | null;
+        starts_at: Date | string | null;
+      }>`
+        select title, room, when_label, track, public_speaker, summary, body, article_url,
+               image_id, featured, speaker_id, starts_at
+        from event_sessions where id = ${data.sessionId} and event_id = ${data.eventId}
+      `;
+      const previous = previousRows[0];
+      await writeTalk(
+        tx,
+        m.chapterId,
+        conferenceId,
+        data.sessionId,
+        { ...data, speaker: speakerName ?? undefined, body: speakerBody ?? undefined, speakerId: speakerId ?? undefined },
+        imageId,
+      );
+      let nextStarts: string | null | undefined;
+      if (data.startsAt !== undefined) {
+        const value = data.startsAt.trim();
+        if (value && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+          throw new Error("That start time is not valid.");
+        }
+        nextStarts = value || null;
+        await tx`
+          update event_sessions set starts_at = ${nextStarts}::timestamptz
+          where id = ${data.sessionId} and event_id = ${data.eventId}
+        `;
+      }
+      await tx`
+        update event_sessions set speaker_id = ${speakerId}
         where id = ${data.sessionId} and event_id = ${data.eventId}
       `;
-    }
-    await sql`
-      update event_sessions set speaker_id = ${speakerId}
-      where id = ${data.sessionId} and event_id = ${data.eventId}
-    `;
-    const old = previous?.image_id ?? null;
-    if (old && old !== imageId) await releaseUnusedImage(sql, m.chapterId, old);
-    if (previous) {
-      const next = {
-        title: data.title.trim(),
-        room: data.room?.trim() || null,
-        when_label: data.whenLabel?.trim() || null,
-        track: data.track?.trim() || null,
-        public_speaker: speakerName,
-        summary: data.summary?.trim() || null,
-        body: speakerBody?.trim() || null,
-        article_url: data.articleUrl?.trim() || null,
-        image_id: imageId,
-        featured: data.featured ?? false,
-        speaker_id: speakerId,
-      };
-      const changed = changedFields(previous, next, [
-        "title",
-        "room",
-        "when_label",
-        "track",
-        "public_speaker",
-        "summary",
-        "body",
-        "article_url",
-        "image_id",
-        "featured",
-        "speaker_id",
-      ]);
-      if (nextStarts !== undefined) {
-        const prevIso =
-          previous.starts_at instanceof Date
-            ? previous.starts_at.toISOString()
-            : previous.starts_at
-              ? new Date(previous.starts_at).toISOString()
-              : "";
-        const nextIso = nextStarts ? new Date(nextStarts).toISOString() : "";
-        if (prevIso !== nextIso) changed.push("starts_at");
+      const old = previous?.image_id ?? null;
+      if (old && old !== imageId) await releaseUnusedImage(tx, m.chapterId, old);
+      if (previous) {
+        const next = {
+          title: data.title.trim(),
+          room: data.room?.trim() || null,
+          when_label: data.whenLabel?.trim() || null,
+          track: data.track?.trim() || null,
+          public_speaker: speakerName,
+          summary: data.summary?.trim() || null,
+          body: speakerBody?.trim() || null,
+          article_url: data.articleUrl?.trim() || null,
+          image_id: imageId,
+          featured: data.featured ?? false,
+          speaker_id: speakerId,
+        };
+        const changed = changedFields(previous, next, [
+          "title",
+          "room",
+          "when_label",
+          "track",
+          "public_speaker",
+          "summary",
+          "body",
+          "article_url",
+          "image_id",
+          "featured",
+          "speaker_id",
+        ]);
+        if (nextStarts !== undefined) {
+          const prevIso =
+            previous.starts_at instanceof Date
+              ? previous.starts_at.toISOString()
+              : previous.starts_at
+                ? new Date(previous.starts_at).toISOString()
+                : "";
+          const nextIso = nextStarts ? new Date(nextStarts).toISOString() : "";
+          if (prevIso !== nextIso) changed.push("starts_at");
+        }
+        if (changed.length) {
+          await recordAudit(tx, {
+            chapterId: m.chapterId,
+            actor: m.userId,
+            action: "conference_session_saved",
+            entity: "event",
+            entityId: data.eventId,
+            detail: { what: "session", name: next.title },
+          });
+        }
       }
-      if (changed.length) {
-        await recordAudit(sql, {
-          chapterId: m.chapterId,
-          actor: m.userId,
-          action: "conference_session_saved",
-          entity: "event",
-          entityId: data.eventId,
-          detail: { what: "session", name: next.title },
-        });
-      }
-    }
-    return { ok: true };
+      return { ok: true };
+    });
   });
 
 export const addConferenceSession = createServerFn({ method: "POST" })
@@ -703,39 +720,40 @@ export const addConferenceSession = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await requireConference(sql, m.chapterId, data.eventId);
-    const conferenceId = await ensurePublicItem(sql, m.chapterId, data.eventId);
-    const max = await sql<{ n: number }>`
-      select coalesce(max(sort_order), 0)::int as n from event_sessions where event_id = ${data.eventId}
-    `;
-    const sessionId = nid();
-    await sql`
-      insert into event_sessions (id, event_id, title, sort_order)
-      values (${sessionId}, ${data.eventId}, ${data.title.trim()}, ${(max[0]?.n ?? 0) + 1})
-    `;
-    const title = data.title.trim();
-    await writeTalk(
-      sql,
-      m.chapterId,
-      conferenceId,
-      sessionId,
-      {
-        eventId: data.eventId,
+    return withTransaction(async (tx) => {
+      await requireConference(tx, m.chapterId, data.eventId);
+      const conferenceId = await ensurePublicItem(tx, m.chapterId, data.eventId);
+      const max = await tx<{ n: number }>`
+        select coalesce(max(sort_order), 0)::int as n from event_sessions where event_id = ${data.eventId}
+      `;
+      const sessionId = nid();
+      await tx`
+        insert into event_sessions (id, event_id, title, sort_order)
+        values (${sessionId}, ${data.eventId}, ${data.title.trim()}, ${(max[0]?.n ?? 0) + 1})
+      `;
+      const title = data.title.trim();
+      await writeTalk(
+        tx,
+        m.chapterId,
+        conferenceId,
         sessionId,
-        title,
-      },
-      null,
-    );
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "conference_session_added",
-      entity: "event",
-      entityId: data.eventId,
-      detail: { what: "session", name: title },
+        {
+          eventId: data.eventId,
+          sessionId,
+          title,
+        },
+        null,
+      );
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "conference_session_added",
+        entity: "event",
+        entityId: data.eventId,
+        detail: { what: "session", name: title },
+      });
+      return { id: sessionId };
     });
-    return { id: sessionId };
   });
 
 export const removeConferenceSession = createServerFn({ method: "POST" })
@@ -744,30 +762,31 @@ export const removeConferenceSession = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await requireConference(sql, m.chapterId, data.eventId);
-    const rows = await sql<{ site_item_id: string | null; image_id: string | null; title: string }>`
-      select site_item_id, image_id, title from event_sessions
-      where id = ${data.sessionId} and event_id = ${data.eventId}
-    `;
-    const row = rows[0];
-    if (!row) return { ok: true };
-    const removed = await sql<{ title: string }>`
-      delete from event_sessions where id = ${data.sessionId} and event_id = ${data.eventId}
-      returning title
-    `;
-    if (!removed[0]) return { ok: true };
-    if (row.site_item_id) {
-      await sql`delete from site_items where id = ${row.site_item_id} and chapter_id = ${m.chapterId}`;
-    }
-    if (row.image_id) await releaseUnusedImage(sql, m.chapterId, row.image_id);
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "conference_session_removed",
-      entity: "event",
-      entityId: data.eventId,
-      detail: { what: "session", name: removed[0].title },
+    return withTransaction(async (tx) => {
+      await requireConference(tx, m.chapterId, data.eventId);
+      const rows = await tx<{ site_item_id: string | null; image_id: string | null; title: string }>`
+        select site_item_id, image_id, title from event_sessions
+        where id = ${data.sessionId} and event_id = ${data.eventId}
+      `;
+      const row = rows[0];
+      if (!row) return { ok: true };
+      const removed = await tx<{ title: string }>`
+        delete from event_sessions where id = ${data.sessionId} and event_id = ${data.eventId}
+        returning title
+      `;
+      if (!removed[0]) return { ok: true };
+      if (row.site_item_id) {
+        await tx`delete from site_items where id = ${row.site_item_id} and chapter_id = ${m.chapterId}`;
+      }
+      if (row.image_id) await releaseUnusedImage(tx, m.chapterId, row.image_id);
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "conference_session_removed",
+        entity: "event",
+        entityId: data.eventId,
+        detail: { what: "session", name: removed[0].title },
+      });
+      return { ok: true };
     });
-    return { ok: true };
   });

@@ -226,37 +226,38 @@ export const removeUnassignedAccount = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const accounts = await sql<{ email: string | null }>`
-      select email from "user" where id = ${data.userId}
-    `;
-    const email = accounts[0]?.email ?? "";
-    // Session and account rows reference "user" with on delete cascade.
-    // One conditional delete, so a membership cannot appear between statements.
-    const removed = await sql<{ id: string }>`
-      delete from "user"
-      where id = ${data.userId}
-        and not exists (
-          select 1 from chapter_members where user_id = ${data.userId}
-        )
-      returning id
-    `;
-    if (removed[0]) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "account_removed",
-        entity: "operator",
-        entityId: data.userId,
-        detail: { email },
-      });
-      return { ok: true as const };
-    }
-    const still = await sql<{ id: string }>`
-      select id from "user" where id = ${data.userId}
-    `;
-    if (still[0]) throw new Error("That account has access to the book.");
-    throw new Error("That account was not found.");
+    return withTransaction(async (tx) => {
+      const accounts = await tx<{ email: string | null }>`
+        select email from "user" where id = ${data.userId}
+      `;
+      const email = accounts[0]?.email ?? "";
+      // Session and account rows reference "user" with on delete cascade.
+      // One conditional delete, so a membership cannot appear between statements.
+      const removed = await tx<{ id: string }>`
+        delete from "user"
+        where id = ${data.userId}
+          and not exists (
+            select 1 from chapter_members where user_id = ${data.userId}
+          )
+        returning id
+      `;
+      if (removed[0]) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "account_removed",
+          entity: "operator",
+          entityId: data.userId,
+          detail: { email },
+        });
+        return { ok: true as const };
+      }
+      const still = await tx<{ id: string }>`
+        select id from "user" where id = ${data.userId}
+      `;
+      if (still[0]) throw new Error("That account has access to the book.");
+      throw new Error("That account was not found.");
+    });
   });
 
 /** Admin-only. Returns the plain token once; only its hash is stored. */
@@ -351,23 +352,24 @@ export const revokeInvite = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const removed = await sql<{ email: string }>`
-      delete from operator_invites
-      where id = ${data.id} and chapter_id = ${m.chapterId} and accepted_at is null
-      returning email
-    `;
-    if (removed[0]) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "invite_revoked",
-        entity: "operator",
-        entityId: data.id,
-        detail: { email: removed[0].email },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      const removed = await tx<{ email: string }>`
+        delete from operator_invites
+        where id = ${data.id} and chapter_id = ${m.chapterId} and accepted_at is null
+        returning email
+      `;
+      if (removed[0]) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "invite_revoked",
+          entity: "operator",
+          entityId: data.id,
+          detail: { email: removed[0].email },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 export const setOperatorRole = createServerFn({ method: "POST" })
@@ -376,35 +378,36 @@ export const setOperatorRole = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const rows = await sql<{ role: OperatorRole; disabled_at: string | null; email: string | null }>`
-      select m.role, m.disabled_at, u.email
-      from chapter_members m
-      left join "user" u on u.id = m.user_id
-      where m.user_id = ${data.userId} and m.chapter_id = ${m.chapterId}
-    `;
-    if (!rows[0]) throw new Error("Operator not found.");
-    if (rows[0].disabled_at) throw new Error("Restore this operator before changing their role.");
-    if (rows[0].role === data.role) return { ok: true };
-    const blocked = roleChangeBlockedReason({
-      targetRole: rows[0].role,
-      nextRole: data.role,
-      enabledAdminCount: await enabledAdminCount(sql, m.chapterId),
+    return withTransaction(async (tx) => {
+      const rows = await tx<{ role: OperatorRole; disabled_at: string | null; email: string | null }>`
+        select m.role, m.disabled_at, u.email
+        from chapter_members m
+        left join "user" u on u.id = m.user_id
+        where m.user_id = ${data.userId} and m.chapter_id = ${m.chapterId}
+      `;
+      if (!rows[0]) throw new Error("Operator not found.");
+      if (rows[0].disabled_at) throw new Error("Restore this operator before changing their role.");
+      if (rows[0].role === data.role) return { ok: true };
+      const blocked = roleChangeBlockedReason({
+        targetRole: rows[0].role,
+        nextRole: data.role,
+        enabledAdminCount: await enabledAdminCount(tx, m.chapterId),
+      });
+      if (blocked) throw new Error(blocked);
+      await tx`
+        update chapter_members set role = ${data.role}
+        where user_id = ${data.userId} and chapter_id = ${m.chapterId}
+      `;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "role_changed",
+        entity: "operator",
+        entityId: data.userId,
+        detail: { email: rows[0].email ?? "", from: rows[0].role, to: data.role },
+      });
+      return { ok: true };
     });
-    if (blocked) throw new Error(blocked);
-    await sql`
-      update chapter_members set role = ${data.role}
-      where user_id = ${data.userId} and chapter_id = ${m.chapterId}
-    `;
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "role_changed",
-      entity: "operator",
-      entityId: data.userId,
-      detail: { email: rows[0].email ?? "", from: rows[0].role, to: data.role },
-    });
-    return { ok: true };
   });
 
 export const setOperatorDisabled = createServerFn({ method: "POST" })

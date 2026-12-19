@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql, type Sql } from "@/lib/db";
+import { getSql, withTransaction, type Sql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
@@ -89,81 +89,6 @@ export const previewSegment = createServerFn({ method: "POST" })
     };
   });
 
-export const saveSegment = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(saveInput.parse)
-  .handler(async ({ context, data }) => {
-    const member = await loadMember(context.userId);
-    assertEditor(member.role);
-    const sql = await getSql();
-    const filter = parseSegmentFilter(data.filter);
-    const name = data.name.trim();
-    if (await nameTaken(sql, member.chapterId, name, data.id)) {
-      throw new Error(NAME_TAKEN);
-    }
-    const stored = JSON.stringify(filter);
-    let id = data.id;
-    if (id) {
-      let saved: { id: string }[];
-      try {
-        saved = await sql<{ id: string }>`
-          update segments
-          set name = ${name}, filter = ${stored}::jsonb, updated_at = now()
-          where id = ${id} and chapter_id = ${member.chapterId}
-          returning id
-        `;
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new Error(NAME_TAKEN);
-        throw err;
-      }
-      if (!saved[0]) throw new Error("Saved list not found.");
-    } else {
-      id = nid();
-      try {
-        await sql`
-          insert into segments (id, chapter_id, name, filter, created_by)
-          values (${id}, ${member.chapterId}, ${name}, ${stored}::jsonb, ${member.userId})
-        `;
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new Error(NAME_TAKEN);
-        throw err;
-      }
-    }
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "segment_saved",
-      entity: "segment",
-      entityId: id,
-      detail: { name },
-    });
-    return { id };
-  });
-
-export const deleteSegment = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(z.object({ id: z.string().trim().min(1) }).parse)
-  .handler(async ({ context, data }) => {
-    const member = await loadMember(context.userId);
-    assertEditor(member.role);
-    const sql = await getSql();
-    const removed = await sql<{ name: string }>`
-      delete from segments
-      where id = ${data.id} and chapter_id = ${member.chapterId}
-      returning name
-    `;
-    if (!removed[0]) throw new Error("Saved list not found.");
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "segment_deleted",
-      entity: "segment",
-      entityId: data.id,
-      detail: { name: removed[0].name },
-    });
-    return { ok: true };
-  });
-
 async function nameTaken(sql: Sql, chapterId: string, name: string, exceptId?: string): Promise<boolean> {
   const rows = await sql<{ id: string }>`
     select id from segments
@@ -173,3 +98,80 @@ async function nameTaken(sql: Sql, chapterId: string, name: string, exceptId?: s
   `;
   return Boolean(rows[0]);
 }
+
+export const saveSegment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(saveInput.parse)
+  .handler(async ({ context, data }) => {
+    const member = await loadMember(context.userId);
+    assertEditor(member.role);
+    const filter = parseSegmentFilter(data.filter);
+    const name = data.name.trim();
+    const stored = JSON.stringify(filter);
+    return withTransaction(async (tx) => {
+      if (await nameTaken(tx, member.chapterId, name, data.id)) {
+        throw new Error(NAME_TAKEN);
+      }
+      let id = data.id;
+      if (id) {
+        let saved: { id: string }[];
+        try {
+          saved = await tx<{ id: string }>`
+            update segments
+            set name = ${name}, filter = ${stored}::jsonb, updated_at = now()
+            where id = ${id} and chapter_id = ${member.chapterId}
+            returning id
+          `;
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new Error(NAME_TAKEN);
+          throw err;
+        }
+        if (!saved[0]) throw new Error("Saved list not found.");
+      } else {
+        id = nid();
+        try {
+          await tx`
+            insert into segments (id, chapter_id, name, filter, created_by)
+            values (${id}, ${member.chapterId}, ${name}, ${stored}::jsonb, ${member.userId})
+          `;
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new Error(NAME_TAKEN);
+          throw err;
+        }
+      }
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "segment_saved",
+        entity: "segment",
+        entityId: id,
+        detail: { name },
+      });
+      return { id };
+    });
+  });
+
+export const deleteSegment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().trim().min(1) }).parse)
+  .handler(async ({ context, data }) => {
+    const member = await loadMember(context.userId);
+    assertEditor(member.role);
+    return withTransaction(async (tx) => {
+      const removed = await tx<{ name: string }>`
+        delete from segments
+        where id = ${data.id} and chapter_id = ${member.chapterId}
+        returning name
+      `;
+      if (!removed[0]) throw new Error("Saved list not found.");
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "segment_deleted",
+        entity: "segment",
+        entityId: data.id,
+        detail: { name: removed[0].name },
+      });
+      return { ok: true };
+    });
+  });

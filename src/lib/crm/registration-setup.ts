@@ -159,6 +159,20 @@ async function partsOfEvent(sql: Sql, chapterId: string, eventId: string, partId
   return unique;
 }
 
+async function pendingHoldsForTicket(sql: Sql, chapterId: string, eventId: string, ticketTypeId: string) {
+  const rows = await sql<{ id: string }>`
+    select distinct r.id
+    from attendee_items ai
+    join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${chapterId}
+    join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
+    where ai.ticket_type_id = ${ticketTypeId}
+      and r.chapter_id = ${chapterId}
+      and r.event_id = ${eventId}
+      and r.status = 'pending'
+  `;
+  return rows.length;
+}
+
 export const getRegistrationSetup = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator((eventId: string) => z.string().min(1).parse(eventId))
@@ -380,41 +394,28 @@ export const removePart = createServerFn({ method: "POST" })
   .validator(z.object({ eventId: z.string().min(1), partId: z.string().min(1) }).parse)
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
-    const sql = await getSql();
-    await requireEvent(sql, member.chapterId, data.eventId);
-    const rows = await sql<{ held: number; taken: number }>`
-      select held, taken from event_parts
-      where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-    `;
-    const part = rows[0];
-    if (!part) throw new Error("Part not found");
-    if (Number(part.held) !== 0 || Number(part.taken) !== 0) {
-      throw new Error("Seats are held or taken for this part.");
-    }
-    const removed = await sql<{ title: string }>`
-      delete from event_parts
-      where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-      returning title
-    `;
-    if (removed[0]) {
-      await auditSetup(sql, member, data.eventId, { what: "part_removed", name: removed[0].title });
-    }
-    return { id: data.partId };
+    return withTransaction(async (tx) => {
+      await requireEvent(tx, member.chapterId, data.eventId);
+      const rows = await tx<{ held: number; taken: number }>`
+        select held, taken from event_parts
+        where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+      `;
+      const part = rows[0];
+      if (!part) throw new Error("Part not found");
+      if (Number(part.held) !== 0 || Number(part.taken) !== 0) {
+        throw new Error("Seats are held or taken for this part.");
+      }
+      const removed = await tx<{ title: string }>`
+        delete from event_parts
+        where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+        returning title
+      `;
+      if (removed[0]) {
+        await auditSetup(tx, member, data.eventId, { what: "part_removed", name: removed[0].title });
+      }
+      return { id: data.partId };
+    });
   });
-
-async function pendingHoldsForTicket(sql: Sql, chapterId: string, eventId: string, ticketTypeId: string) {
-  const rows = await sql<{ id: string }>`
-    select distinct r.id
-    from attendee_items ai
-    join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${chapterId}
-    join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-    where ai.ticket_type_id = ${ticketTypeId}
-      and r.chapter_id = ${chapterId}
-      and r.event_id = ${eventId}
-      and r.status = 'pending'
-  `;
-  return rows.length;
-}
 
 function ticketPaymentLink(cents: number, raw: string | null | undefined): string | null {
   if (cents <= 0) return null;
@@ -667,28 +668,29 @@ export const removeTicketType = createServerFn({ method: "POST" })
   .validator(z.object({ eventId: z.string().min(1), ticketTypeId: z.string().min(1) }).parse)
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
-    const sql = await getSql();
-    await requireEvent(sql, member.chapterId, data.eventId);
-    const tickets = await sql<{ id: string; name: string }>`
-      select id, name from ticket_types
-      where id = ${data.ticketTypeId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-    `;
-    if (!tickets[0]) throw new Error("Ticket not found");
-    const used = await sql<{ attendee_id: string }>`
-      select attendee_id from attendee_items
-      where ticket_type_id = ${data.ticketTypeId}
-      limit 1
-    `;
-    if (used[0]) throw new Error("Tickets were already issued. Set it inactive instead.");
-    const removed = await sql<{ name: string }>`
-      delete from ticket_types
-      where id = ${data.ticketTypeId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-      returning name
-    `;
-    if (removed[0]) {
-      await auditSetup(sql, member, data.eventId, { what: "ticket_removed", name: removed[0].name });
-    }
-    return { id: data.ticketTypeId };
+    return withTransaction(async (tx) => {
+      await requireEvent(tx, member.chapterId, data.eventId);
+      const tickets = await tx<{ id: string; name: string }>`
+        select id, name from ticket_types
+        where id = ${data.ticketTypeId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+      `;
+      if (!tickets[0]) throw new Error("Ticket not found");
+      const used = await tx<{ attendee_id: string }>`
+        select attendee_id from attendee_items
+        where ticket_type_id = ${data.ticketTypeId}
+        limit 1
+      `;
+      if (used[0]) throw new Error("Tickets were already issued. Set it inactive instead.");
+      const removed = await tx<{ name: string }>`
+        delete from ticket_types
+        where id = ${data.ticketTypeId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+        returning name
+      `;
+      if (removed[0]) {
+        await auditSetup(tx, member, data.eventId, { what: "ticket_removed", name: removed[0].name });
+      }
+      return { id: data.ticketTypeId };
+    });
   });
 
 export const saveRegistrationPage = createServerFn({ method: "POST" })
@@ -707,8 +709,6 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
-    const sql = await getSql();
-    const event = await requireEvent(sql, member.chapterId, data.eventId);
     const intro = blankToNull(data.intro);
     const forSchools = blankToNull(data.forSchools);
     const manageMessage = blankToNull(data.manageMessage);
@@ -725,67 +725,70 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
     }
     const refundPolicy = blankToNull(data.refundPolicy);
     const holdHours = data.holdHours;
-    const existing = await sql<{
-      intro: string | null;
-      for_schools: string | null;
-      manage_message: string | null;
-      housing_info: string | null;
-      housing_nights: string | null;
-      refund_policy: string | null;
-      hold_hours: number | string | null;
-    }>`
-      select intro, for_schools, manage_message, housing_info, housing_nights, refund_policy, hold_hours
-      from registration_pages
-      where event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-    `;
-    const before = existing[0] ?? {
-      intro: null,
-      for_schools: null,
-      manage_message: null,
-      housing_info: null,
-      housing_nights: null,
-      refund_policy: null,
-      hold_hours: null,
-    };
-    // The on/off switch stays untouched. setBookRegistration is the only writer.
-    await sql`
-      insert into registration_pages (
-        event_id, chapter_id, intro, for_schools, manage_message,
-        housing_info, housing_nights, refund_policy, hold_hours, updated_at, updated_by
-      ) values (
-        ${data.eventId}, ${member.chapterId}, ${intro}, ${forSchools}, ${manageMessage},
-        ${housingInfo}, ${housingNights}, ${refundPolicy}, ${holdHours}, now(), ${member.userId}
-      )
-      on conflict (event_id) do update set
-        chapter_id = excluded.chapter_id,
-        intro = excluded.intro,
-        for_schools = excluded.for_schools,
-        manage_message = excluded.manage_message,
-        housing_info = excluded.housing_info,
-        housing_nights = excluded.housing_nights,
-        refund_policy = excluded.refund_policy,
-        hold_hours = excluded.hold_hours,
-        updated_at = now(),
-        updated_by = excluded.updated_by
-    `;
-    if (
-      changedFields(
-        before,
-        {
-          intro,
-          for_schools: forSchools,
-          manage_message: manageMessage,
-          housing_info: housingInfo,
-          housing_nights: housingNights,
-          refund_policy: refundPolicy,
-          hold_hours: holdHours,
-        },
-        ["intro", "for_schools", "manage_message", "housing_info", "housing_nights", "refund_policy", "hold_hours"],
-      ).length
-    ) {
-      await auditSetup(sql, member, data.eventId, { what: "page", name: event.title });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      const event = await requireEvent(tx, member.chapterId, data.eventId);
+      const existing = await tx<{
+        intro: string | null;
+        for_schools: string | null;
+        manage_message: string | null;
+        housing_info: string | null;
+        housing_nights: string | null;
+        refund_policy: string | null;
+        hold_hours: number | string | null;
+      }>`
+        select intro, for_schools, manage_message, housing_info, housing_nights, refund_policy, hold_hours
+        from registration_pages
+        where event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+      `;
+      const before = existing[0] ?? {
+        intro: null,
+        for_schools: null,
+        manage_message: null,
+        housing_info: null,
+        housing_nights: null,
+        refund_policy: null,
+        hold_hours: null,
+      };
+      // The on/off switch stays untouched. setBookRegistration is the only writer.
+      await tx`
+        insert into registration_pages (
+          event_id, chapter_id, intro, for_schools, manage_message,
+          housing_info, housing_nights, refund_policy, hold_hours, updated_at, updated_by
+        ) values (
+          ${data.eventId}, ${member.chapterId}, ${intro}, ${forSchools}, ${manageMessage},
+          ${housingInfo}, ${housingNights}, ${refundPolicy}, ${holdHours}, now(), ${member.userId}
+        )
+        on conflict (event_id) do update set
+          chapter_id = excluded.chapter_id,
+          intro = excluded.intro,
+          for_schools = excluded.for_schools,
+          manage_message = excluded.manage_message,
+          housing_info = excluded.housing_info,
+          housing_nights = excluded.housing_nights,
+          refund_policy = excluded.refund_policy,
+          hold_hours = excluded.hold_hours,
+          updated_at = now(),
+          updated_by = excluded.updated_by
+      `;
+      if (
+        changedFields(
+          before,
+          {
+            intro,
+            for_schools: forSchools,
+            manage_message: manageMessage,
+            housing_info: housingInfo,
+            housing_nights: housingNights,
+            refund_policy: refundPolicy,
+            hold_hours: holdHours,
+          },
+          ["intro", "for_schools", "manage_message", "housing_info", "housing_nights", "refund_policy", "hold_hours"],
+        ).length
+      ) {
+        await auditSetup(tx, member, data.eventId, { what: "page", name: event.title });
+      }
+      return { ok: true };
+    });
   });
 
 export const saveAgreement = createServerFn({ method: "POST" })
@@ -800,24 +803,25 @@ export const saveAgreement = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
     if (data.kind === "refund") throw new Error("Use the Refund policy box under Page copy.");
-    const sql = await getSql();
-    await requireEvent(sql, member.chapterId, data.eventId);
     const trimmed = data.html.trim();
     const html = publicCopyHtml(trimmed) ?? trimmed;
-    const latest = await sql<{ html: string }>`
-      select html from consent_texts
-      where event_id = ${data.eventId} and chapter_id = ${member.chapterId} and kind = ${data.kind}
-      order by created_at desc, id desc
-      limit 1
-    `;
-    if (html === (latest[0]?.html ?? "").trim()) return { saved: false };
-    const id = nid();
-    await sql`
-      insert into consent_texts (id, chapter_id, event_id, kind, html, created_by)
-      values (${id}, ${member.chapterId}, ${data.eventId}, ${data.kind}, ${html}, ${member.userId})
-    `;
-    await auditSetup(sql, member, data.eventId, { what: "agreement", name: data.kind });
-    return { saved: true, id };
+    return withTransaction(async (tx) => {
+      await requireEvent(tx, member.chapterId, data.eventId);
+      const latest = await tx<{ html: string }>`
+        select html from consent_texts
+        where event_id = ${data.eventId} and chapter_id = ${member.chapterId} and kind = ${data.kind}
+        order by created_at desc, id desc
+        limit 1
+      `;
+      if (html === (latest[0]?.html ?? "").trim()) return { saved: false };
+      const id = nid();
+      await tx`
+        insert into consent_texts (id, chapter_id, event_id, kind, html, created_by)
+        values (${id}, ${member.chapterId}, ${data.eventId}, ${data.kind}, ${html}, ${member.userId})
+      `;
+      await auditSetup(tx, member, data.eventId, { what: "agreement", name: data.kind });
+      return { saved: true, id };
+    });
   });
 
 export const setBookRegistration = createServerFn({ method: "POST" })
@@ -827,9 +831,6 @@ export const setBookRegistration = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertAdmin(member.role);
     if (!maySetBookRegistration(member.role)) throw new Error("Only an admin can do that.");
-    const sql = await getSql();
-    const event = await requireEvent(sql, member.chapterId, data.eventId);
-    if (!event.public_item_id) throw new Error("This event has no public page.");
     if (data.enabled) {
       if (
         !bookRegistrationAllowed(typeof process === "undefined" ? undefined : process.env.BOOK_REGISTRATION)
@@ -839,32 +840,38 @@ export const setBookRegistration = createServerFn({ method: "POST" })
       if (spamModeNow() === "misconfigured") {
         throw new Error("Add the spam check keys on this deployment first.");
       }
-      const tickets = await sql<{ id: string }>`
-        select id from ticket_types
-        where event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-          and kind = 'admission' and active
-        limit 1
-      `;
-      if (!tickets[0]) throw new Error("Add a ticket first.");
     }
-    await sql`
-      insert into registration_pages (
-        event_id, chapter_id, use_book_registration, updated_at, updated_by
-      ) values (
-        ${data.eventId}, ${member.chapterId}, ${data.enabled}, now(), ${member.userId}
-      )
-      on conflict (event_id) do update set
-        use_book_registration = excluded.use_book_registration,
-        updated_at = now(),
-        updated_by = excluded.updated_by
-    `;
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "registration_switch",
-      entity: "event",
-      entityId: data.eventId,
-      detail: { enabled: data.enabled },
+    return withTransaction(async (tx) => {
+      const event = await requireEvent(tx, member.chapterId, data.eventId);
+      if (!event.public_item_id) throw new Error("This event has no public page.");
+      if (data.enabled) {
+        const tickets = await tx<{ id: string }>`
+          select id from ticket_types
+          where event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+            and kind = 'admission' and active
+          limit 1
+        `;
+        if (!tickets[0]) throw new Error("Add a ticket first.");
+      }
+      await tx`
+        insert into registration_pages (
+          event_id, chapter_id, use_book_registration, updated_at, updated_by
+        ) values (
+          ${data.eventId}, ${member.chapterId}, ${data.enabled}, now(), ${member.userId}
+        )
+        on conflict (event_id) do update set
+          use_book_registration = excluded.use_book_registration,
+          updated_at = now(),
+          updated_by = excluded.updated_by
+      `;
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "registration_switch",
+        entity: "event",
+        entityId: data.eventId,
+        detail: { enabled: data.enabled },
+      });
+      return { ok: true };
     });
-    return { ok: true };
   });

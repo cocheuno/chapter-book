@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql, type Sql } from "@/lib/db";
+import { getSql, withSavepoint, withTransaction, type Sql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
@@ -34,19 +34,20 @@ export const addPersonTag = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await loadMember(context.userId);
     assertEditor(member.role);
-    const sql = await getSql();
-    await assertPersonOpen(sql, member.chapterId, data.personId);
-    const person = await sql<{ id: string }>`
-      select id from persons where id = ${data.personId} and chapter_id = ${member.chapterId}
-    `;
-    if (!person[0]) throw new Error("Person not found");
-    const tag = await findOrCreateTag(sql, member.chapterId, data.name);
-    await sql`
-      insert into person_tags (person_id, tag_id)
-      values (${data.personId}, ${tag.id})
-      on conflict do nothing
-    `;
-    return tag;
+    return withTransaction(async (tx) => {
+      await assertPersonOpen(tx, member.chapterId, data.personId);
+      const person = await tx<{ id: string }>`
+        select id from persons where id = ${data.personId} and chapter_id = ${member.chapterId}
+      `;
+      if (!person[0]) throw new Error("Person not found");
+      const tag = await findOrCreateTag(tx, member.chapterId, data.name);
+      await tx`
+        insert into person_tags (person_id, tag_id)
+        values (${data.personId}, ${tag.id})
+        on conflict do nothing
+      `;
+      return tag;
+    });
   });
 
 export const removePersonTag = createServerFn({ method: "POST" })
@@ -124,9 +125,11 @@ async function findOrCreateTag(sql: Sql, chapterId: string, name: string): Promi
   if (existing[0]) return existing[0];
   const id = nid();
   try {
-    await sql`
-      insert into tags (id, chapter_id, name) values (${id}, ${chapterId}, ${name})
-    `;
+    await withSavepoint(sql, async () => {
+      await sql`
+        insert into tags (id, chapter_id, name) values (${id}, ${chapterId}, ${name})
+      `;
+    });
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
   }

@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql, withTransaction, type Sql } from "@/lib/db";
+import { getSql, withSavepoint, withTransaction, type Sql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
@@ -102,37 +102,40 @@ export const addPersonEmail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await loadMember(context.userId);
     assertEditor(member.role);
-    const sql = await getSql();
-    await assertPersonOpen(sql, member.chapterId, data.personId);
     const email = data.email.trim().toLowerCase();
     const label = data.label?.trim() ? data.label.trim() : null;
-    const person = await sql<{ id: string; email: string | null }>`
-      select id, email from persons where id = ${data.personId} and chapter_id = ${member.chapterId}
-    `;
-    if (!person[0]) throw new Error("Person not found");
-    if ((person[0].email ?? "").trim().toLowerCase() === email) {
-      throw new Error("That is already the main email.");
-    }
-    const owned = await emailOwnerError(sql, member.chapterId, email, data.personId);
-    if (owned) throw new Error(owned);
-    try {
-      await sql`
-        insert into person_emails (id, chapter_id, person_id, email, label, created_by)
-        values (${nid()}, ${member.chapterId}, ${data.personId}, ${email}, ${label}, ${member.userId})
+    return withTransaction(async (tx) => {
+      await assertPersonOpen(tx, member.chapterId, data.personId);
+      const person = await tx<{ id: string; email: string | null }>`
+        select id, email from persons where id = ${data.personId} and chapter_id = ${member.chapterId}
       `;
-    } catch (err) {
-      if (!isUniqueViolation(err)) throw err;
-      throw new Error(await alreadyBelongs(sql, member.chapterId, email));
-    }
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "email_added",
-      entity: "person",
-      entityId: data.personId,
-      detail: { email, label },
+      if (!person[0]) throw new Error("Person not found");
+      if ((person[0].email ?? "").trim().toLowerCase() === email) {
+        throw new Error("That is already the main email.");
+      }
+      const owned = await emailOwnerError(tx, member.chapterId, email, data.personId);
+      if (owned) throw new Error(owned);
+      try {
+        await withSavepoint(tx, async () => {
+          await tx`
+            insert into person_emails (id, chapter_id, person_id, email, label, created_by)
+            values (${nid()}, ${member.chapterId}, ${data.personId}, ${email}, ${label}, ${member.userId})
+          `;
+        });
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        throw new Error(await alreadyBelongs(tx, member.chapterId, email));
+      }
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "email_added",
+        entity: "person",
+        entityId: data.personId,
+        detail: { email, label },
+      });
+      return { ok: true };
     });
-    return { ok: true };
   });
 
 export const removePersonEmail = createServerFn({ method: "POST" })
@@ -141,24 +144,25 @@ export const removePersonEmail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await loadMember(context.userId);
     assertEditor(member.role);
-    const sql = await getSql();
-    await assertPersonOpen(sql, member.chapterId, data.personId);
-    const removed = await sql<{ email: string }>`
-      delete from person_emails
-      where id = ${data.emailId} and person_id = ${data.personId} and chapter_id = ${member.chapterId}
-      returning email
-    `;
-    if (removed[0]) {
-      await recordAudit(sql, {
-        chapterId: member.chapterId,
-        actor: member.userId,
-        action: "email_removed",
-        entity: "person",
-        entityId: data.personId,
-        detail: { email: removed[0].email },
-      });
-    }
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      await assertPersonOpen(tx, member.chapterId, data.personId);
+      const removed = await tx<{ email: string }>`
+        delete from person_emails
+        where id = ${data.emailId} and person_id = ${data.personId} and chapter_id = ${member.chapterId}
+        returning email
+      `;
+      if (removed[0]) {
+        await recordAudit(tx, {
+          chapterId: member.chapterId,
+          actor: member.userId,
+          action: "email_removed",
+          entity: "person",
+          entityId: data.personId,
+          detail: { email: removed[0].email },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 export const makeMainEmail = createServerFn({ method: "POST" })
