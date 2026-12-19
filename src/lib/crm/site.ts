@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql, withTransaction } from "@/lib/db";
+import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { changedFields } from "./audit-rules";
@@ -317,61 +317,6 @@ export function publicSiteDto(data: {
 
 export const getPublicSite = createServerFn({ method: "POST" }).handler(async () => loadPublishedSite());
 
-export const saveSiteSettings = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(
-    z.object({
-      publicTitle: z.string().min(1),
-      publicTagline: z.string().optional(),
-      about: z.string().optional(),
-      contactEmail: z.string().optional(),
-    }).parse,
-  )
-  .handler(async ({ context, data }) => {
-    const m = await loadMember(context.userId);
-    assertEditor(m.role);
-    const sql = await getSql();
-    const beforeRows = await sql<MastheadRow>`
-      select public_title, public_tagline, about, contact_email
-      from site_settings where chapter_id = ${m.chapterId}
-    `;
-    const before = beforeRows[0] ?? {
-      public_title: null,
-      public_tagline: null,
-      about: null,
-      contact_email: null,
-    };
-    await sql`
-      insert into site_settings (chapter_id, public_title, public_tagline, about, contact_email)
-      values (
-        ${m.chapterId}, ${data.publicTitle.trim()}, ${data.publicTagline || null},
-        ${data.about || null}, ${data.contactEmail || null}
-      )
-      on conflict (chapter_id) do update set
-        public_title = excluded.public_title,
-        public_tagline = excluded.public_tagline,
-        about = excluded.about,
-        contact_email = excluded.contact_email,
-        updated_at = now()
-    `;
-    const afterRows = await sql<MastheadRow>`
-      select public_title, public_tagline, about, contact_email
-      from site_settings where chapter_id = ${m.chapterId}
-    `;
-    const changed = changedFields(before, afterRows[0] ?? {}, ["public_title", "public_tagline", "about", "contact_email"]);
-    if (changed.length) {
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "site_settings_saved",
-        entity: "chapter",
-        entityId: m.chapterId,
-        detail: { changed },
-      });
-    }
-    return { ok: true };
-  });
-
 async function homepageTopLabel(
   sql: Awaited<ReturnType<typeof getSql>>,
   chapterId: string,
@@ -385,6 +330,62 @@ async function homepageTopLabel(
   return rows[0]?.title ?? "none";
 }
 
+export const saveSiteSettings = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      publicTitle: z.string().min(1),
+      publicTagline: z.string().optional(),
+      about: z.string().optional(),
+      contactEmail: z.string().optional(),
+    }).parse,
+  )
+  .handler(async ({ context, data }) => {
+    const m = await loadMember(context.userId);
+    assertEditor(m.role);
+    return withTransaction(async (tx) => {
+      const beforeRows = await tx<MastheadRow>`
+        select public_title, public_tagline, about, contact_email
+        from site_settings where chapter_id = ${m.chapterId}
+      `;
+      const before = beforeRows[0] ?? {
+        public_title: null,
+        public_tagline: null,
+        about: null,
+        contact_email: null,
+      };
+      await tx`
+        insert into site_settings (chapter_id, public_title, public_tagline, about, contact_email)
+        values (
+          ${m.chapterId}, ${data.publicTitle.trim()}, ${data.publicTagline || null},
+          ${data.about || null}, ${data.contactEmail || null}
+        )
+        on conflict (chapter_id) do update set
+          public_title = excluded.public_title,
+          public_tagline = excluded.public_tagline,
+          about = excluded.about,
+          contact_email = excluded.contact_email,
+          updated_at = now()
+      `;
+      const afterRows = await tx<MastheadRow>`
+        select public_title, public_tagline, about, contact_email
+        from site_settings where chapter_id = ${m.chapterId}
+      `;
+      const changed = changedFields(before, afterRows[0] ?? {}, ["public_title", "public_tagline", "about", "contact_email"]);
+      if (changed.length) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "site_settings_saved",
+          entity: "chapter",
+          entityId: m.chapterId,
+          detail: { changed },
+        });
+      }
+      return { ok: true };
+    });
+  });
+
 export const saveHomepage = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -397,51 +398,52 @@ export const saveHomepage = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const existing = await sql<{ chapter_id: string }>`
-      select chapter_id from site_settings where chapter_id = ${m.chapterId}
-    `;
-    if (!existing[0]) throw new Error("Save the masthead first.");
-    let topItemId: string | null = null;
-    let topAuto = false;
-    let toTop = "none";
-    if (data.topMode === "auto") {
-      topAuto = true;
-      toTop = "auto";
-    } else if (data.topMode === "item") {
-      const id = data.topItemId?.trim() ?? "";
-      if (!id) throw new Error("Choose a published item.");
-      const rows = await sql<{ id: string; title: string }>`
-        select id, title from site_items
-        where id = ${id} and chapter_id = ${m.chapterId} and published
-      `;
-      if (!rows[0]) throw new Error("Choose a published item.");
-      topItemId = rows[0].id;
-      toTop = rows[0].title;
-    }
-    const before = await readSettings(sql, m.chapterId);
-    const fromTop = await homepageTopLabel(sql, m.chapterId, before);
     const normalized = serializeHomeSections(parseHomeSections(data.homeSections));
     const storedSections = normalized === serializeHomeSections(parseHomeSections(null)) ? null : normalized;
-    await sql`
-      update site_settings
-      set top_item_id = ${topItemId},
+    return withTransaction(async (tx) => {
+      const existing = await tx<{ chapter_id: string }>`
+        select chapter_id from site_settings where chapter_id = ${m.chapterId}
+      `;
+      if (!existing[0]) throw new Error("Save the masthead first.");
+      let topItemId: string | null = null;
+      let topAuto = false;
+      let toTop = "none";
+      if (data.topMode === "auto") {
+        topAuto = true;
+        toTop = "auto";
+      } else if (data.topMode === "item") {
+        const id = data.topItemId?.trim() ?? "";
+        if (!id) throw new Error("Choose a published item.");
+        const rows = await tx<{ id: string; title: string }>`
+          select id, title from site_items
+          where id = ${id} and chapter_id = ${m.chapterId} and published
+        `;
+        if (!rows[0]) throw new Error("Choose a published item.");
+        topItemId = rows[0].id;
+        toTop = rows[0].title;
+      }
+      const before = await readSettings(tx, m.chapterId);
+      const fromTop = await homepageTopLabel(tx, m.chapterId, before);
+      await tx`
+        update site_settings
+        set top_item_id = ${topItemId},
           top_auto = ${topAuto},
           home_sections = ${storedSections}
-      where chapter_id = ${m.chapterId}
-    `;
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "homepage_saved",
-      entity: "chapter",
-      entityId: m.chapterId,
-      detail: {
-        from: { top: fromTop, sections: before.home_sections },
-        to: { top: toTop, sections: storedSections },
-      },
+        where chapter_id = ${m.chapterId}
+      `;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "homepage_saved",
+        entity: "chapter",
+        entityId: m.chapterId,
+        detail: {
+          from: { top: fromTop, sections: before.home_sections },
+          to: { top: toTop, sections: storedSections },
+        },
+      });
+      return { ok: true };
     });
-    return { ok: true };
   });
 
 export const saveSiteOrder = createServerFn({ method: "POST" })
@@ -635,150 +637,6 @@ function sentDate(value: string | undefined): { sent: boolean; date: string | nu
   throw new Error("Enter dates as YYYY-MM-DD.");
 }
 
-export const saveSiteItem = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(itemInput.parse)
-  .handler(async ({ context, data }) => {
-    const m = await loadMember(context.userId);
-    assertEditor(m.role);
-    const sql = await getSql();
-    const title = data.title.trim();
-    const clash = await sql<{ id: string; title: string }>`
-      select id, title from site_items
-      where chapter_id = ${m.chapterId} and kind = ${data.kind}
-        and lower(title) = ${foldName(title)}
-        and id <> ${data.id ?? ""}
-    `;
-    if (clash[0]) throw new Error(`${clash[0].title} is already on the site shelf.`);
-    const featured = data.featured ?? false;
-    const slug = await uniqueSlug(sql, m.chapterId, title, data.slug, data.id);
-    const body = data.body?.trim() || null;
-    const imageId = await ownedImageId(sql, m.chapterId, data.imageId);
-    let gatheringId: string | null = null;
-    if (data.kind === "announcement" && data.gatheringId?.trim()) {
-      const gatherings = await sql<{ id: string }>`
-        select id from events where id = ${data.gatheringId.trim()} and chapter_id = ${m.chapterId}
-      `;
-      if (gatherings[0]) gatheringId = gatherings[0].id;
-    }
-    const previousImageId = data.id ? await itemImageId(sql, m.chapterId, data.id) : null;
-    const layout = data.kind === "event" && data.layout === "conference" ? "conference" : "page";
-    const touchOrder = layout === "conference" && data.sectionOrder !== undefined;
-    const storedOrder = touchOrder ? serializeSectionOrder(parseSectionOrder(data.sectionOrder)) : null;
-    const conference = layout === "conference";
-    let storedTheme: string | null = null;
-    let touchTheme = false;
-    if (!conference) {
-      touchTheme = true;
-    } else if (data.theme !== undefined) {
-      touchTheme = true;
-      const raw = (data.theme ?? "").trim();
-      if (raw !== "" && raw.toLowerCase() !== "parchment (current)") {
-        const problem = themeProblem(raw);
-        if (problem) throw new Error(problem);
-        storedTheme = canonicalTheme(raw);
-      }
-    }
-    let conferenceId: string | null = null;
-    if (layout !== "conference" && data.conferenceId?.trim()) {
-      const parent = await sql<{ id: string }>`
-        select id from site_items
-        where id = ${data.conferenceId.trim()}
-          and chapter_id = ${m.chapterId}
-          and kind = 'event'
-          and layout = 'conference'
-          and id <> ${data.id ?? ""}
-      `;
-      if (parent[0]) conferenceId = parent[0].id;
-    }
-    const starts = sentDate(data.startsOn);
-    const ends = sentDate(data.endsOn);
-    if (starts.sent && ends.sent && starts.date && ends.date && ends.date < starts.date) {
-      throw new Error("The end date is before the start date.");
-    }
-    if (data.id) {
-      const before = await readSiteAudit(sql, m.chapterId, data.id);
-      await sql`
-        update site_items set
-          kind = ${data.kind},
-          title = ${title},
-          subtitle = ${data.subtitle || null},
-          summary = ${data.summary || null},
-          url = ${data.url || null},
-          location = ${data.location || null},
-          when_label = ${data.whenLabel || null},
-          audience = ${data.audience || null},
-          featured = ${featured},
-          published = coalesce(${data.published ?? null}, published),
-          on_shelf = coalesce(${data.onShelf ?? null}, on_shelf),
-          slug = ${slug},
-          body = ${body},
-          layout = ${layout},
-          conference_id = ${conferenceId},
-          image_id = ${imageId},
-          gathering_id = ${gatheringId},
-          starts_on = case when ${starts.sent} then ${starts.date}::date else starts_on end,
-          ends_on = case when ${ends.sent} then ${ends.date}::date else ends_on end,
-          section_order = case when ${touchOrder} then ${storedOrder} else section_order end,
-          theme = case when ${touchTheme} then ${storedTheme} else theme end
-        where id = ${data.id} and chapter_id = ${m.chapterId}
-      `;
-      if (previousImageId && previousImageId !== imageId) {
-        await releaseSiteImage(sql, m.chapterId, previousImageId);
-      }
-      const after = await readSiteAudit(sql, m.chapterId, data.id);
-      if (before && after) {
-        const changed = changedFields(before, after, SITE_ITEM_FIELDS);
-        const detail = { kind: after.kind, title: after.title, slug: after.slug, changed };
-        let action = "";
-        if (before.published === false && after.published === true) action = "site_item_published";
-        else if (before.published === true && after.published === false) action = "site_item_unpublished";
-        else if (changed.length) action = "site_item_saved";
-        if (action) {
-          await recordAudit(sql, {
-            chapterId: m.chapterId,
-            actor: m.userId,
-            action,
-            entity: "site_item",
-            entityId: data.id,
-            detail,
-          });
-        }
-      }
-      return { id: data.id, slug };
-    }
-    const id = nid();
-    const max = await sql<{ n: number }>`
-      select coalesce(max(sort_order), -1)::int as n
-      from site_items where chapter_id = ${m.chapterId} and kind = ${data.kind}
-    `;
-    try {
-      await sql`
-        insert into site_items (
-          id, chapter_id, kind, title, subtitle, summary, url, location, when_label, audience, featured, published, sort_order, slug, body, layout, conference_id, image_id, gathering_id, on_shelf, starts_on, ends_on, section_order, theme
-        )
-        values (
-          ${id}, ${m.chapterId}, ${data.kind}, ${title}, ${data.subtitle || null}, ${data.summary || null},
-          ${data.url || null}, ${data.location || null}, ${data.whenLabel || null}, ${data.audience || null},
-          ${featured}, ${data.published ?? false}, ${(max[0]?.n ?? -1) + 1}, ${slug}, ${body}, ${layout}, ${conferenceId}, ${imageId}, ${gatheringId}, ${data.onShelf ?? true},
-          ${starts.sent ? starts.date : null}::date, ${ends.sent ? ends.date : null}::date, ${storedOrder}, ${storedTheme}
-        )
-      `;
-    } catch (err) {
-      if (isUniqueViolation(err)) throw new Error(`${title} is already on the site shelf.`);
-      throw err;
-    }
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "site_item_created",
-      entity: "site_item",
-      entityId: id,
-      detail: { kind: data.kind, title, slug, published: data.published ?? false },
-    });
-    return { id, slug };
-  });
-
 async function readPublicPage(
   sql: Awaited<ReturnType<typeof getSql>>,
   chapterId: string,
@@ -970,31 +828,180 @@ export const removeSiteItem = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const existing = await sql<{ kind: string; title: string; slug: string | null }>`
-      select kind, title, slug from site_items
-      where id = ${data.id} and chapter_id = ${m.chapterId}
-    `;
-    const imageId = await itemImageId(sql, m.chapterId, data.id);
-    try {
-      await sql`
-        update site_items set conference_id = null
-        where conference_id = ${data.id} and chapter_id = ${m.chapterId}
+    return withTransaction(async (tx) => {
+      const existing = await tx<{ kind: string; title: string; slug: string | null }>`
+        select kind, title, slug from site_items
+        where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
-    } catch {
-      // 0013 may not have applied yet.
-    }
-    await sql`delete from site_items where id = ${data.id} and chapter_id = ${m.chapterId}`;
-    if (imageId) await releaseSiteImage(sql, m.chapterId, imageId);
-    if (existing[0]) {
-      await recordAudit(sql, {
+      const imageId = await itemImageId(tx, m.chapterId, data.id);
+      try {
+        await withSavepoint(tx, async () => {
+          await tx`
+            update site_items set conference_id = null
+            where conference_id = ${data.id} and chapter_id = ${m.chapterId}
+          `;
+        });
+      } catch {
+        // 0013 may not have applied yet.
+      }
+      await tx`delete from site_items where id = ${data.id} and chapter_id = ${m.chapterId}`;
+      if (imageId) await releaseSiteImage(tx, m.chapterId, imageId);
+      if (existing[0]) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "site_item_removed",
+          entity: "site_item",
+          entityId: data.id,
+          detail: { kind: existing[0].kind, title: existing[0].title, slug: existing[0].slug },
+        });
+      }
+      return { ok: true };
+    });
+  });
+
+export const saveSiteItem = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(itemInput.parse)
+  .handler(async ({ context, data }) => {
+    const m = await loadMember(context.userId);
+    assertEditor(m.role);
+    return withTransaction(async (tx) => {
+      const title = data.title.trim();
+      const clash = await tx<{ id: string; title: string }>`
+        select id, title from site_items
+        where chapter_id = ${m.chapterId} and kind = ${data.kind}
+          and lower(title) = ${foldName(title)}
+          and id <> ${data.id ?? ""}
+      `;
+      if (clash[0]) throw new Error(`${clash[0].title} is already on the site shelf.`);
+      const featured = data.featured ?? false;
+      const slug = await uniqueSlug(tx, m.chapterId, title, data.slug, data.id);
+      const body = data.body?.trim() || null;
+      const imageId = await ownedImageId(tx, m.chapterId, data.imageId);
+      let gatheringId: string | null = null;
+      if (data.kind === "announcement" && data.gatheringId?.trim()) {
+        const gatherings = await tx<{ id: string }>`
+          select id from events where id = ${data.gatheringId.trim()} and chapter_id = ${m.chapterId}
+        `;
+        if (gatherings[0]) gatheringId = gatherings[0].id;
+      }
+      const previousImageId = data.id ? await itemImageId(tx, m.chapterId, data.id) : null;
+      const layout = data.kind === "event" && data.layout === "conference" ? "conference" : "page";
+      const touchOrder = layout === "conference" && data.sectionOrder !== undefined;
+      const storedOrder = touchOrder ? serializeSectionOrder(parseSectionOrder(data.sectionOrder)) : null;
+      const conference = layout === "conference";
+      let storedTheme: string | null = null;
+      let touchTheme = false;
+      if (!conference) {
+        touchTheme = true;
+      } else if (data.theme !== undefined) {
+        touchTheme = true;
+        const raw = (data.theme ?? "").trim();
+        if (raw !== "" && raw.toLowerCase() !== "parchment (current)") {
+          const problem = themeProblem(raw);
+          if (problem) throw new Error(problem);
+          storedTheme = canonicalTheme(raw);
+        }
+      }
+      let conferenceId: string | null = null;
+      if (layout !== "conference" && data.conferenceId?.trim()) {
+        const parent = await tx<{ id: string }>`
+          select id from site_items
+          where id = ${data.conferenceId.trim()}
+            and chapter_id = ${m.chapterId}
+            and kind = 'event'
+            and layout = 'conference'
+            and id <> ${data.id ?? ""}
+        `;
+        if (parent[0]) conferenceId = parent[0].id;
+      }
+      const starts = sentDate(data.startsOn);
+      const ends = sentDate(data.endsOn);
+      if (starts.sent && ends.sent && starts.date && ends.date && ends.date < starts.date) {
+        throw new Error("The end date is before the start date.");
+      }
+      if (data.id) {
+        const before = await readSiteAudit(tx, m.chapterId, data.id);
+        await tx`
+          update site_items set
+            kind = ${data.kind},
+            title = ${title},
+            subtitle = ${data.subtitle || null},
+            summary = ${data.summary || null},
+            url = ${data.url || null},
+            location = ${data.location || null},
+            when_label = ${data.whenLabel || null},
+            audience = ${data.audience || null},
+            featured = ${featured},
+            published = coalesce(${data.published ?? null}, published),
+            on_shelf = coalesce(${data.onShelf ?? null}, on_shelf),
+            slug = ${slug},
+            body = ${body},
+            layout = ${layout},
+            conference_id = ${conferenceId},
+            image_id = ${imageId},
+            gathering_id = ${gatheringId},
+            starts_on = case when ${starts.sent} then ${starts.date}::date else starts_on end,
+            ends_on = case when ${ends.sent} then ${ends.date}::date else ends_on end,
+            section_order = case when ${touchOrder} then ${storedOrder} else section_order end,
+            theme = case when ${touchTheme} then ${storedTheme} else theme end
+          where id = ${data.id} and chapter_id = ${m.chapterId}
+        `;
+        if (previousImageId && previousImageId !== imageId) {
+          await releaseSiteImage(tx, m.chapterId, previousImageId);
+        }
+        const after = await readSiteAudit(tx, m.chapterId, data.id);
+        if (before && after) {
+          const changed = changedFields(before, after, SITE_ITEM_FIELDS);
+          const detail = { kind: after.kind, title: after.title, slug: after.slug, changed };
+          let action = "";
+          if (before.published === false && after.published === true) action = "site_item_published";
+          else if (before.published === true && after.published === false) action = "site_item_unpublished";
+          else if (changed.length) action = "site_item_saved";
+          if (action) {
+            await recordAudit(tx, {
+              chapterId: m.chapterId,
+              actor: m.userId,
+              action,
+              entity: "site_item",
+              entityId: data.id,
+              detail,
+            });
+          }
+        }
+        return { id: data.id, slug };
+      }
+      const id = nid();
+      const max = await tx<{ n: number }>`
+        select coalesce(max(sort_order), -1)::int as n
+        from site_items where chapter_id = ${m.chapterId} and kind = ${data.kind}
+      `;
+      try {
+        await tx`
+          insert into site_items (
+            id, chapter_id, kind, title, subtitle, summary, url, location, when_label, audience, featured, published, sort_order, slug, body, layout, conference_id, image_id, gathering_id, on_shelf, starts_on, ends_on, section_order, theme
+          )
+          values (
+            ${id}, ${m.chapterId}, ${data.kind}, ${title}, ${data.subtitle || null}, ${data.summary || null},
+            ${data.url || null}, ${data.location || null}, ${data.whenLabel || null}, ${data.audience || null},
+            ${featured}, ${data.published ?? false}, ${(max[0]?.n ?? -1) + 1}, ${slug}, ${body}, ${layout}, ${conferenceId}, ${imageId}, ${gatheringId}, ${data.onShelf ?? true},
+            ${starts.sent ? starts.date : null}::date, ${ends.sent ? ends.date : null}::date, ${storedOrder}, ${storedTheme}
+          )
+        `;
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Error(`${title} is already on the site shelf.`);
+        throw err;
+      }
+      await recordAudit(tx, {
         chapterId: m.chapterId,
         actor: m.userId,
-        action: "site_item_removed",
+        action: "site_item_created",
         entity: "site_item",
-        entityId: data.id,
-        detail: { kind: existing[0].kind, title: existing[0].title, slug: existing[0].slug },
+        entityId: id,
+        detail: { kind: data.kind, title, slug, published: data.published ?? false },
       });
-    }
-    return { ok: true };
+      return { id, slug };
+    });
   });
+

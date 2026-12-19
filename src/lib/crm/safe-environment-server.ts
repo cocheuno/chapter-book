@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql } from "@/lib/db";
+import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { todayIn } from "./dates";
@@ -70,44 +70,45 @@ export const setSafeEnvironment = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await loadMember(context.userId);
     assertEditor(member.role);
-    const sql = await getSql();
-    await assertPersonOpen(sql, member.chapterId, data.personId);
-    const found = await sql<Record<string, unknown>>`
-      select works_with_minors, safe_env_program, safe_env_trained_on, safe_env_diocese,
-             background_check_on, background_check_expires_on,
-             suitability_requested_on, suitability_received_on, suitability_expires_on
-      from persons
-      where id = ${data.personId} and chapter_id = ${member.chapterId} and forgotten_at is null
-    `;
-    const current = found[0];
-    if (!current) throw new Error("Person not found");
     const next = fromInput(data);
-    const changed = changedSafeEnvFields(readSafeEnvironment(current), next);
-    if (changed.length === 0) return { id: data.personId };
-    const saved = await sql<{ id: string }>`
-      update persons set
-        works_with_minors = ${next.works_with_minors},
-        safe_env_program = ${next.safe_env_program},
-        safe_env_trained_on = ${next.safe_env_trained_on},
-        safe_env_diocese = ${next.safe_env_diocese},
-        background_check_on = ${next.background_check_on},
-        background_check_expires_on = ${next.background_check_expires_on},
-        suitability_requested_on = ${next.suitability_requested_on},
-        suitability_received_on = ${next.suitability_received_on},
-        suitability_expires_on = ${next.suitability_expires_on}
-      where id = ${data.personId} and chapter_id = ${member.chapterId} and forgotten_at is null
-      returning id
-    `;
-    if (!saved[0]) throw new Error("Person not found");
-    await recordAudit(sql, {
-      chapterId: member.chapterId,
-      actor: member.userId,
-      action: "safe_env_saved",
-      entity: "person",
-      entityId: data.personId,
-      detail: { changed },
+    return withTransaction(async (tx) => {
+      await assertPersonOpen(tx, member.chapterId, data.personId);
+      const found = await tx<Record<string, unknown>>`
+        select works_with_minors, safe_env_program, safe_env_trained_on, safe_env_diocese,
+               background_check_on, background_check_expires_on,
+               suitability_requested_on, suitability_received_on, suitability_expires_on
+        from persons
+        where id = ${data.personId} and chapter_id = ${member.chapterId} and forgotten_at is null
+      `;
+      const current = found[0];
+      if (!current) throw new Error("Person not found");
+      const changed = changedSafeEnvFields(readSafeEnvironment(current), next);
+      if (changed.length === 0) return { id: data.personId };
+      const saved = await tx<{ id: string }>`
+        update persons set
+          works_with_minors = ${next.works_with_minors},
+          safe_env_program = ${next.safe_env_program},
+          safe_env_trained_on = ${next.safe_env_trained_on},
+          safe_env_diocese = ${next.safe_env_diocese},
+          background_check_on = ${next.background_check_on},
+          background_check_expires_on = ${next.background_check_expires_on},
+          suitability_requested_on = ${next.suitability_requested_on},
+          suitability_received_on = ${next.suitability_received_on},
+          suitability_expires_on = ${next.suitability_expires_on}
+        where id = ${data.personId} and chapter_id = ${member.chapterId} and forgotten_at is null
+        returning id
+      `;
+      if (!saved[0]) throw new Error("Person not found");
+      await recordAudit(tx, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "safe_env_saved",
+        entity: "person",
+        entityId: data.personId,
+        detail: { changed },
+      });
+      return { id: data.personId };
     });
-    return { id: data.personId };
   });
 
 export const listSafeEnvironment = createServerFn({ method: "GET" })

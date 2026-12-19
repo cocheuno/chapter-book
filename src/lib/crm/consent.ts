@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { getSql, withSavepoint, withTransaction } from "@/lib/db";
+import { getSql, withSavepoint } from "@/lib/db";
 import {
   EMERGENCY_NAME_MAX,
   EMERGENCY_PHONE_MAX,
@@ -329,41 +329,39 @@ export async function recordPaperConsent(
   if (message) throw new Error(message);
   const text = await latestGuardianText(sql, input.chapterId, input.eventId);
   if (!text) throw new Error("Add the guardian consent text before recording consent.");
-  return withTransaction(async (tx) => {
-    const rows = await tx<{ code: string }>`
-      select r.code
-      from registration_attendees a
-      join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-      where a.id = ${input.attendeeId}
-        and a.chapter_id = ${input.chapterId}
-        and r.event_id = ${input.eventId}
-        and a.is_minor
-        and a.cancelled_at is null
-        and not exists (
-          select 1 from guardian_consents g
-          where g.attendee_id = a.id and g.chapter_id = a.chapter_id
-        )
-    `;
-    const attendee = rows[0];
-    if (!attendee) throw new Error("This student does not need a paper consent.");
-    await tx`
-      insert into guardian_consents (
-        id, chapter_id, attendee_id, guardian_name, guardian_phone, photo_release,
-        consent_text_id, method, received_by, received_at
-      ) values (
-        ${nid()}, ${input.chapterId}, ${input.attendeeId}, ${input.guardianName.trim()},
-        ${input.guardianPhone.trim()}, ${false}, ${text.id}, ${"paper"}, ${input.receivedBy}, now()
+  const rows = await sql<{ code: string }>`
+    select r.code
+    from registration_attendees a
+    join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
+    where a.id = ${input.attendeeId}
+      and a.chapter_id = ${input.chapterId}
+      and r.event_id = ${input.eventId}
+      and a.is_minor
+      and a.cancelled_at is null
+      and not exists (
+        select 1 from guardian_consents g
+        where g.attendee_id = a.id and g.chapter_id = a.chapter_id
       )
-    `;
-    const cleared = await tx<{ id: string }>`
-      update registration_attendees
-      set consent_token_hash = null
-      where id = ${input.attendeeId} and chapter_id = ${input.chapterId}
-      returning id
-    `;
-    if (!cleared[0]) throw new Error("This student does not need a paper consent.");
-    return { code: attendee.code };
-  });
+  `;
+  const attendee = rows[0];
+  if (!attendee) throw new Error("This student does not need a paper consent.");
+  await sql`
+    insert into guardian_consents (
+      id, chapter_id, attendee_id, guardian_name, guardian_phone, photo_release,
+      consent_text_id, method, received_by, received_at
+    ) values (
+      ${nid()}, ${input.chapterId}, ${input.attendeeId}, ${input.guardianName.trim()},
+      ${input.guardianPhone.trim()}, ${false}, ${text.id}, ${"paper"}, ${input.receivedBy}, now()
+    )
+  `;
+  const cleared = await sql<{ id: string }>`
+    update registration_attendees
+    set consent_token_hash = null
+    where id = ${input.attendeeId} and chapter_id = ${input.chapterId}
+    returning id
+  `;
+  if (!cleared[0]) throw new Error("This student does not need a paper consent.");
+  return { code: attendee.code };
 }
 
 /** Editors only. Medical notes and emergency contacts are not on the desk list. */
