@@ -16,6 +16,7 @@ import {
   setAffiliationStart,
   updateOrganization,
 } from "@/lib/crm/actions";
+import { getSessionContext } from "@/lib/crm/member";
 import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -57,6 +58,7 @@ function OrgInner() {
     notes: "",
   });
   const [touch, setTouch] = useState("");
+  const [canEdit, setCanEdit] = useState(false);
   const [people, setPeople] = useState<Awaited<ReturnType<typeof listPeople>>>([]);
   const latestId = useRef(orgId);
   if (latestId.current !== orgId) {
@@ -97,6 +99,11 @@ function OrgInner() {
     listPeople({ data: undefined }).then(setPeople);
   }
   useEffect(load, [orgId]);
+  useEffect(() => {
+    getSessionContext()
+      .then((session) => setCanEdit(session.role === "admin" || session.role === "editor"))
+      .catch(() => setCanEdit(false));
+  }, []);
   useEffect(() => {
     if (!data) return;
     const org = data.org as { id?: string; name?: string | null };
@@ -172,6 +179,7 @@ function OrgInner() {
         </div>
       </section>
 
+      {canEdit && (
       <form
         className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2"
         onSubmit={async (e) => {
@@ -258,6 +266,7 @@ function OrgInner() {
         </div>
         <Button type="submit">Save</Button>
       </form>
+      )}
 
       {data.children.length > 0 && (
         <section>

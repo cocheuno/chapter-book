@@ -41,7 +41,7 @@ The book of people is **not** in git. It is rows in Postgres, scoped to the sign
 
 When the chapter is live:
 
-- Leadership signs in to Chapter Book (two-factor comes later, as planned).
+- Leadership signs in to Chapter Book. Two-step sign-in is available and required for admins.
 - Visitors read the public site without an account.
 - Nobody clones the repo in order to get the membership list — they cannot; it is not there.
 
@@ -49,15 +49,21 @@ When the chapter is live:
 
 An admin runs these from the desk. Nothing else rewrites these rows.
 
-**Forget** removes the person's name, contact details, notes and dietary needs, other emails, tags, relationships, roles and offices, and their registration details: form answers, emergency contacts, grade, school, the consent link, and their name in confirmation emails (replaced with "Removed person"). Where they signed a consent as a guardian, their name and contact details are removed. The consent row stays, with the consent date, method, consent text, and photo release. Purchaser source fields and payment notes are cleared. Their attendance stays in event counts as "Removed person".
+**Forget** removes the person's name, contact details, notes and dietary needs, other emails, tags, relationships, roles and offices, and their registration details: form answers, emergency contacts, grade, school, the consent link, and their name in confirmation emails (replaced with "Removed person"). Where they signed a consent as a guardian, their name and contact details are removed. The consent row stays, with the consent date, method, consent text, and photo release. Purchaser source fields and payment notes are cleared. Their attendance stays in event counts as "Removed person". Activity-log entries of people merged into this person are blanked. A forgotten person cannot be edited afterwards.
 
-**After-event purge** runs 30 days after the event's last day. For every attendee of that event it clears emergency contacts, medical notes, dietary needs and allergies, accessibility needs, form notes, roommate names, dietary tags, and guardians' phone and email. It keeps guardian name, relationship, signed name, signed date, method, photo release, consent text, attendee names, tickets, payments, and housing nights.
+**After-event purge** runs 30 days after the event's last day. For every attendee of that event it clears emergency contacts, medical notes, dietary needs and allergies, accessibility needs, form notes, roommate names, dietary tags, and guardians' phone and email. It also clears the RSVP dietary note for that event and the network address recorded with a signature. It keeps guardian name, relationship, signed name, signed date, method, photo release, consent text, attendee names, tickets, payments, and housing nights. A dietary note saved on the person's own People entry stays until an editor changes it or the person is forgotten. A guardian's own People entry stays until Forget is used on it.
 
 ## Viewers
 
 On the registration desk a viewer sees the purchaser's name, the code, the status, and the totals, plus each attendee's name, tickets, and cancelled status, and a Needs care badge when a dietary need, an accessibility need, a note, or a dietary tag is present. A viewer does not receive form answers, dietary text, accessibility text, emergency contacts, email, phone, minor or consent flags, or review changes. A viewer cannot open a mailing.
 
+In People, organizations, guest lists, search and segments a viewer sees names, titles, city and state, roles, tags and attendance, and never email, phone, street address, website, dietary text, notes, or the text of logged contacts.
+
 Event email exports: the event page can export the emails of an event's guests for one message. Unsubscribed, do-not-contact, deceased and forgotten people are left out. Each export is in the activity log. Use Bcc, and delete the file when the message is sent.
+
+## Sign-in records
+
+The sign-in limit stores the network address of each sign-in attempt for at most about a day. Expired sessions are deleted a day after they expire. Both are removed the next time anyone signs in.
 
 ## Before every push (short checklist)
 

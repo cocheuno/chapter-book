@@ -180,10 +180,10 @@ function PeopleInner() {
           <Link to="/people/lists" className="text-sm font-medium text-bronze underline-offset-2 hover:underline">
             Saved lists
           </Link>
-          <Button onClick={() => setOpen((v) => !v)}>Add person</Button>
+          {canEdit ? <Button onClick={() => setOpen((v) => !v)}>Add person</Button> : null}
         </div>
       </div>
-      {open && (
+      {canEdit && open && (
         <form onSubmit={add} className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2">
           <PersonNameFields value={name} onChange={setName} />
           <Field label="Email">

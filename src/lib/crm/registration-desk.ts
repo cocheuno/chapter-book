@@ -1591,7 +1591,8 @@ export const purgeConsentDetails = createServerFn({ method: "POST" })
             emergency_name = null,
             emergency_phone = null,
             guardian_email = null,
-            guardian_phone = ''
+            guardian_phone = '',
+            signed_ip = null
         where chapter_id = ${member.chapterId}
           and attendee_id in (
             select a.id from registration_attendees a
@@ -1619,14 +1620,27 @@ export const purgeConsentDetails = createServerFn({ method: "POST" })
           where id = ${row.id} and chapter_id = ${member.chapterId}
         `;
       }
+      const rsvps = await tx<{ id: string }>`
+        update participations
+        set dietary_for_this_event = null
+        where chapter_id = ${member.chapterId}
+          and event_id = ${data.eventId}
+          and registration_attendee_id is not null
+        returning id
+      `;
       await recordAudit(tx, {
         chapterId: member.chapterId,
         actor: member.userId,
         action: "consent_details_purged",
         entity: "event",
         entityId: data.eventId,
-        detail: { eventId: data.eventId, consents: consents.length, attendees: attendeeRows.length },
+        detail: {
+          eventId: data.eventId,
+          consents: consents.length,
+          attendees: attendeeRows.length,
+          rsvps: rsvps.length,
+        },
       });
-      return { consents: consents.length, attendees: attendeeRows.length };
+      return { consents: consents.length, attendees: attendeeRows.length, rsvps: rsvps.length };
     });
   });

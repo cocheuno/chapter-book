@@ -5,6 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { todayIn } from "./dates";
 import { assertEditor, loadMember } from "./member";
+import { assertPersonOpen } from "./person-open";
 import {
   changedSafeEnvFields,
   clearance,
@@ -70,6 +71,7 @@ export const setSafeEnvironment = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertEditor(member.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     const found = await sql<Record<string, unknown>>`
       select works_with_minors, safe_env_program, safe_env_trained_on, safe_env_diocese,
              background_check_on, background_check_expires_on,

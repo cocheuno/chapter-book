@@ -5,6 +5,8 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
 import { assertEditor, loadMember } from "./member";
+import { assertPersonOpen } from "./person-open";
+import { seesContactDetails } from "./viewer-rules";
 
 export type EmailHit = { id: string; display_name: string; via: "main" | "other" };
 
@@ -86,6 +88,7 @@ export const listPersonEmails = createServerFn({ method: "GET" })
       select id from persons where id = ${personId} and chapter_id = ${member.chapterId}
     `;
     if (!person[0]) throw new Error("Person not found");
+    if (!seesContactDetails(member.role)) return [];
     return sql<{ id: string; email: string; label: string | null }>`
       select id, email, label from person_emails
       where person_id = ${personId} and chapter_id = ${member.chapterId}
@@ -100,6 +103,7 @@ export const addPersonEmail = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertEditor(member.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     const email = data.email.trim().toLowerCase();
     const label = data.label?.trim() ? data.label.trim() : null;
     const person = await sql<{ id: string; email: string | null }>`
@@ -138,6 +142,7 @@ export const removePersonEmail = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertEditor(member.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     const removed = await sql<{ email: string }>`
       delete from person_emails
       where id = ${data.emailId} and person_id = ${data.personId} and chapter_id = ${member.chapterId}
@@ -162,6 +167,8 @@ export const makeMainEmail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await loadMember(context.userId);
     assertEditor(member.role);
+    const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     let next = "";
     try {
       return await withTransaction(async (tx) => {

@@ -31,7 +31,9 @@ import { parseSegmentFilter, segmentWhere } from "./segment-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { seatsLeft } from "@/lib/payments/pricing";
 import { holdLapsed } from "@/lib/payments/registration-rules";
-import { withAssignee } from "./task-assign-rules";
+import { withAssignee, type AssigneeRow } from "./task-assign-rules";
+import { assertPersonOpen } from "./person-open";
+import { personForRole, seesContactDetails } from "./viewer-rules";
 
 type Row = Record<string, string | number | boolean | null>;
 
@@ -59,6 +61,11 @@ function addDays(isoDate: string, days: number): string {
   const d = new Date(isoDate + (isoDate.includes("T") ? "" : "T12:00:00"));
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function tasksForRole<T extends AssigneeRow>(role: string, rows: T[]) {
+  if (seesContactDetails(role)) return rows.map(withAssignee);
+  return rows.map((row) => withAssignee({ ...row, assignee_email: null }));
 }
 
 async function bumpTouch(
@@ -137,7 +144,7 @@ export const getHome = createServerFn({ method: "GET" })
       order by t.due_on nulls last
       limit 6
     `;
-    const tasks = taskRows.map(withAssignee);
+    const tasks = tasksForRole(m.role, taskRows);
     const myTaskRows = await sql<{
       id: string;
       title: string;
@@ -160,7 +167,7 @@ export const getHome = createServerFn({ method: "GET" })
       order by t.due_on nulls last
       limit 20
     `;
-    const myTasks = myTaskRows.map(withAssignee);
+    const myTasks = tasksForRole(m.role, myTaskRows);
     const quiet = await sql<{
       id: string;
       name: string;
@@ -286,30 +293,46 @@ export const searchAll = createServerFn({ method: "GET" })
     if (q.length < 2) return [] as { kind: string; id: string; label: string; hint: string }[];
     const sql = await getSql();
     const like = `%${q}%`;
-    const people = await sql<{ id: string; display_name: string; email: string | null; matched_email: string | null; given_name: string | null; family_name: string | null; honorific: string | null; religious_title: string | null; academic_title: string | null; middle_name: string | null; suffix: string | null }>`
-      select p.id, p.display_name, p.email, p.given_name, p.family_name, p.honorific, p.religious_title,
-             p.academic_title, coalesce(p.middle_name, p.middle_initial) as middle_name, p.suffix,
-             (
-               select e.email from person_emails e
-               where e.person_id = p.id and e.chapter_id = p.chapter_id and e.email ilike ${like}
-               order by e.created_at
-               limit 1
-             ) as matched_email
-      from persons p
-      where p.chapter_id = ${m.chapterId}
-        and p.forgotten_at is null
-        and (
-          p.display_name ilike ${like}
-          or coalesce(p.given_name,'') ilike ${like}
-          or coalesce(p.family_name,'') ilike ${like}
-          or coalesce(p.email,'') ilike ${like}
-          or exists (
-            select 1 from person_emails e
-            where e.person_id = p.id and e.chapter_id = p.chapter_id and e.email ilike ${like}
-          )
-        )
-      limit 6
-    `;
+    const seeContact = seesContactDetails(m.role);
+    const people = seeContact
+      ? await sql<{ id: string; display_name: string; email: string | null; matched_email: string | null; given_name: string | null; family_name: string | null; honorific: string | null; religious_title: string | null; academic_title: string | null; middle_name: string | null; suffix: string | null }>`
+          select p.id, p.display_name, p.email, p.given_name, p.family_name, p.honorific, p.religious_title,
+                 p.academic_title, coalesce(p.middle_name, p.middle_initial) as middle_name, p.suffix,
+                 (
+                   select e.email from person_emails e
+                   where e.person_id = p.id and e.chapter_id = p.chapter_id and e.email ilike ${like}
+                   order by e.created_at
+                   limit 1
+                 ) as matched_email
+          from persons p
+          where p.chapter_id = ${m.chapterId}
+            and p.forgotten_at is null
+            and (
+              p.display_name ilike ${like}
+              or coalesce(p.given_name,'') ilike ${like}
+              or coalesce(p.family_name,'') ilike ${like}
+              or coalesce(p.email,'') ilike ${like}
+              or exists (
+                select 1 from person_emails e
+                where e.person_id = p.id and e.chapter_id = p.chapter_id and e.email ilike ${like}
+              )
+            )
+          limit 6
+        `
+      : await sql<{ id: string; display_name: string; email: string | null; matched_email: string | null; given_name: string | null; family_name: string | null; honorific: string | null; religious_title: string | null; academic_title: string | null; middle_name: string | null; suffix: string | null }>`
+          select p.id, p.display_name, null::text as email, p.given_name, p.family_name, p.honorific, p.religious_title,
+                 p.academic_title, coalesce(p.middle_name, p.middle_initial) as middle_name, p.suffix,
+                 null::text as matched_email
+          from persons p
+          where p.chapter_id = ${m.chapterId}
+            and p.forgotten_at is null
+            and (
+              p.display_name ilike ${like}
+              or coalesce(p.given_name,'') ilike ${like}
+              or coalesce(p.family_name,'') ilike ${like}
+            )
+          limit 6
+        `;
     const orgs = await sql<{ id: string; name: string; type_key: string }>`
       select id, name, type_key from organizations
       where chapter_id = ${m.chapterId} and name ilike ${like}
@@ -320,7 +343,7 @@ export const searchAll = createServerFn({ method: "GET" })
         kind: "person" as const,
         id: p.id,
         label: listedName(p),
-        hint: p.matched_email ?? p.email ?? "Person",
+        hint: seeContact ? (p.matched_email ?? p.email ?? "Person") : "Person",
       })),
       ...orgs.map((o) => ({
         kind: "org" as const,
@@ -431,12 +454,14 @@ export const listPeople = createServerFn({ method: "GET" })
       group by person_id
     `;
     const otherByPerson = new Map(extraEmails.map((row) => [row.person_id, asEmailList(row.emails)]));
+    const seeContact = seesContactDetails(m.role);
     return rows.map((p) => ({
       ...p,
       display_name: listedName(p),
+      email: seeContact ? p.email : null,
       roles: roles.filter((r) => r.person_id === p.id).map((r) => r.role_key),
       primary: aff.find((a) => a.person_id === p.id) ?? null,
-      other_emails: otherByPerson.get(p.id) ?? [],
+      other_emails: seeContact ? (otherByPerson.get(p.id) ?? []) : [],
     }));
   });
 
@@ -452,7 +477,7 @@ export const getPerson = createServerFn({ method: "GET" })
     if (!rows[0]) throw new Error("Person not found");
     const source = rows[0];
     const safeEnvironment = safeEnvironmentView(m.role, readSafeEnvironment(source), todayIn(m.timezone));
-    const person = withoutSafeEnvironment(source);
+    const person = personForRole(m.role, withoutSafeEnvironment(source));
     const roles = await sql<{ role_key: string }>`select role_key from person_roles where person_id = ${id}`;
     const affiliations = await sql<{
       id: string;
@@ -535,7 +560,7 @@ export const getPerson = createServerFn({ method: "GET" })
       pastAffiliations,
       gatherings,
       celebrated,
-      touches,
+      touches: seesContactDetails(m.role) ? touches : touches.map((touch) => ({ ...touch, summary: "" })),
       attendance,
       tags,
     };
@@ -660,6 +685,7 @@ export const updatePerson = createServerFn({ method: "POST" })
     const m = await ctx(context.userId);
     assertEditor(m.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, m.chapterId, data.id);
     const email = lowerEmail(data.email);
     const given = data.givenName.trim();
     const family = data.familyName.trim();
@@ -773,6 +799,7 @@ export const setPersonStatus = createServerFn({ method: "POST" })
       deceasedOn = raw || null;
     }
     const sql = await getSql();
+    await assertPersonOpen(sql, m.chapterId, data.id);
     await sql`
       update persons set status = ${data.status}, deceased_on = ${deceasedOn}
       where id = ${data.id} and chapter_id = ${m.chapterId}
@@ -794,6 +821,7 @@ export const addAffiliation = createServerFn({ method: "POST" })
     const m = await ctx(context.userId);
     assertEditor(m.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, m.chapterId, data.personId);
     const person = await sql<{ display_name: string }>`
       select display_name from persons where id = ${data.personId} and chapter_id = ${m.chapterId}
     `;
@@ -885,6 +913,7 @@ export const logTouch = createServerFn({ method: "POST" })
     const m = await ctx(context.userId);
     assertEditor(m.role);
     const sql = await getSql();
+    if (data.personId) await assertPersonOpen(sql, m.chapterId, data.personId);
     await sql`
       insert into touches (id, chapter_id, person_id, organization_id, kind, summary, event_id, author_id)
       values (
@@ -1003,7 +1032,12 @@ export const getOrganization = createServerFn({ method: "GET" })
     `;
     return {
       org: rows[0],
-      contacts: contacts.map((c) => ({ ...c, display_name: listedName(c) })),
+      contacts: contacts.map((c) => ({
+        ...c,
+        display_name: listedName(c),
+        email: seesContactDetails(m.role) ? c.email : null,
+        phone: seesContactDetails(m.role) ? c.phone : null,
+      })),
       hosted,
       children,
       groups,
@@ -1292,7 +1326,7 @@ export const getEvent = createServerFn({ method: "GET" })
       where t.event_id = ${id} and t.chapter_id = ${m.chapterId}
       order by t.due_on nulls last
     `;
-    const tasks = taskRows.map(withAssignee);
+    const tasks = tasksForRole(m.role, taskRows);
     const counts = await sql<{ guest_status: string | null; n: number }>`
       select guest_status, coalesce(sum(party_size), 0)::int as n from participations
       where event_id = ${id} and party_type = 'person' and guest_status is not null
@@ -1636,7 +1670,7 @@ export const cloneEvent = createServerFn({ method: "POST" })
           (p.kind_key in ('guest','group_lead') and p.guest_status in ('attended','attending'))
           or p.kind_key = 'org_publicity'
         )
-        and (pe.id is null or pe.status not in ('deceased', 'do_not_contact'))
+        and (pe.id is null or (pe.forgotten_at is null and pe.status not in ('deceased', 'do_not_contact')))
     `;
     for (const g of guests) {
       await sql`
@@ -1777,7 +1811,9 @@ export const listInvites = createServerFn({ method: "GET" })
         .map((p) => ({
           ...p,
           display_name: p.person_id ? listedName(p) : p.guest_name || p.display_name,
-          consentMissing: missingConsentIds.has(p.id),
+          dietary: seesContactDetails(m.role) ? p.dietary : null,
+          person_dietary: seesContactDetails(m.role) ? p.person_dietary : null,
+          consentMissing: seesContactDetails(m.role) ? missingConsentIds.has(p.id) : false,
           registrationPayment: payment.get(p.id) ?? null,
         })),
       partners,
@@ -1836,6 +1872,7 @@ export const addInvite = createServerFn({ method: "POST" })
     const sql = await getSql();
     await assertChapterEvent(sql, m.chapterId, data.eventId);
     if (data.personId) {
+      await assertPersonOpen(sql, m.chapterId, data.personId);
       const blocked = await sql<{ status: string; dietary: string | null; display_name: string }>`
         select status, dietary, display_name from persons where id = ${data.personId} and chapter_id = ${m.chapterId}
       `;
@@ -1935,6 +1972,28 @@ export const removeParticipation = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** A minor with no consent row on file cannot be marked attended. */
+async function assertAdmitConsent(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  chapterId: string,
+  participationId: string,
+) {
+  const blocked = await sql<{ id: string }>`
+    select p.id
+    from participations p
+    join registration_attendees a
+      on a.id = p.registration_attendee_id and a.chapter_id = p.chapter_id
+    left join guardian_consents g
+      on g.attendee_id = a.id and g.chapter_id = a.chapter_id
+    where p.id = ${participationId}
+      and p.chapter_id = ${chapterId}
+      and a.is_minor
+      and a.cancelled_at is null
+      and g.id is null
+  `;
+  if (blocked[0]) throw new Error("Do not admit: consent missing");
+}
+
 export const updateParticipation = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -1954,20 +2013,7 @@ export const updateParticipation = createServerFn({ method: "POST" })
     assertEditor(m.role);
     const sql = await getSql();
     if (data.guestStatus === "attended") {
-      const blocked = await sql<{ id: string }>`
-        select p.id
-        from participations p
-        join registration_attendees a
-          on a.id = p.registration_attendee_id and a.chapter_id = p.chapter_id
-        left join guardian_consents g
-          on g.attendee_id = a.id and g.chapter_id = a.chapter_id
-        where p.id = ${data.id}
-          and p.chapter_id = ${m.chapterId}
-          and a.is_minor
-          and a.cancelled_at is null
-          and g.id is null
-      `;
-      if (blocked[0]) throw new Error("Do not admit: consent missing");
+      await assertAdmitConsent(sql, m.chapterId, data.id);
     }
     await sql`
       update participations set
@@ -2011,6 +2057,7 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
       const found = await sql<{ id: string; email: string | null }>`
         select id, email from persons
         where chapter_id = ${m.chapterId}
+          and forgotten_at is null
           and (
             lower(display_name) = ${foldName(name)}
             or (
@@ -2032,14 +2079,21 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
         values (${personId}, ${m.chapterId}, ${name}, ${parts.givenName || null}, ${parts.familyName}, ${email}, ${data.dietary || null}, ${"walkup"}, ${m.userId}, ${"United States"})
       `;
       await sql`insert into person_roles (person_id, role_key) values (${personId}, ${"friend"})`;
-    } else if (data.dietary) {
-      await sql`update persons set dietary = coalesce(dietary, ${data.dietary}) where id = ${personId}`;
+    } else {
+      await assertPersonOpen(sql, m.chapterId, personId);
+      if (data.dietary) {
+        await sql`
+          update persons set dietary = coalesce(dietary, ${data.dietary})
+          where id = ${personId} and chapter_id = ${m.chapterId} and forgotten_at is null
+        `;
+      }
     }
     const existing = await sql<{ id: string; guest_status: string | null }>`
       select id, guest_status from participations
       where event_id = ${data.eventId} and person_id = ${personId} and party_type = 'person'
     `;
     if (existing[0]) {
+      await assertAdmitConsent(sql, m.chapterId, existing[0].id);
       await sql`
         update participations set
           guest_status = 'attended',

@@ -4,6 +4,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
+import { assertPersonOpen } from "./person-open";
 
 function isUniqueViolation(err: unknown): boolean {
   if (err && typeof err === "object" && "code" in err && (err as { code?: unknown }).code === "23505") {
@@ -34,6 +35,7 @@ export const addPersonTag = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertEditor(member.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     const person = await sql<{ id: string }>`
       select id from persons where id = ${data.personId} and chapter_id = ${member.chapterId}
     `;
@@ -56,6 +58,7 @@ export const removePersonTag = createServerFn({ method: "POST" })
     const member = await loadMember(context.userId);
     assertEditor(member.role);
     const sql = await getSql();
+    await assertPersonOpen(sql, member.chapterId, data.personId);
     await sql`
       delete from person_tags pt
       using tags t, persons p
@@ -92,6 +95,7 @@ export const tagPeople = createServerFn({ method: "POST" })
         from persons p
         join tags t on t.id = ${data.tagId} and t.chapter_id = p.chapter_id
         where p.chapter_id = ${member.chapterId}
+          and p.forgotten_at is null
           and p.id = any(${data.personIds}::text[])
         on conflict do nothing
       `;

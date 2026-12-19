@@ -13,6 +13,7 @@ import {
   updateParticipation,
 } from "@/lib/crm/actions";
 import { orgTypeLabel } from "@/lib/crm/constants";
+import { getSessionContext } from "@/lib/crm/member";
 import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -114,6 +115,7 @@ function InvitesInner() {
   const [lecture, setLecture] = useState(false);
   const [people, setPeople] = useState<{ id: string; display_name: string }[]>([]);
   const [orgs, setOrgs] = useState<{ id: string; name: string; type_key: string }[]>([]);
+  const [canEdit, setCanEdit] = useState(false);
 
   function load() {
     listInvites({ data: eventId }).then(setData);
@@ -121,6 +123,11 @@ function InvitesInner() {
     listPartners({ data: undefined }).then(setOrgs);
   }
   useEffect(load, [eventId]);
+  useEffect(() => {
+    getSessionContext()
+      .then((session) => setCanEdit(session.role === "admin" || session.role === "editor"))
+      .catch(() => setCanEdit(false));
+  }, []);
   useEffect(() => {
     const label = data?.title?.trim();
     if (!label) return;
@@ -305,18 +312,20 @@ function InvitesInner() {
                 onChange={(n) => updateParticipation({ data: { id: p.id, ...n } }).then(load)}
               />
               <div className="flex flex-wrap gap-2">
-                <Input
-                  className="w-36"
-                  defaultValue={p.dietary ?? ""}
-                  key={`${p.id}-${p.dietary ?? ""}`}
-                  placeholder={p.person_dietary ? `Dietary (${p.person_dietary})` : "Dietary"}
-                  aria-label={`Dietary for ${p.display_name}`}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v === (p.dietary ?? "")) return;
-                    updateParticipation({ data: { id: p.id, dietaryForThisEvent: v } }).then(load);
-                  }}
-                />
+                {canEdit ? (
+                  <Input
+                    className="w-36"
+                    defaultValue={p.dietary ?? ""}
+                    key={`${p.id}-${p.dietary ?? ""}`}
+                    placeholder={p.person_dietary ? `Dietary (${p.person_dietary})` : "Dietary"}
+                    aria-label={`Dietary for ${p.display_name}`}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v === (p.dietary ?? "")) return;
+                      updateParticipation({ data: { id: p.id, dietaryForThisEvent: v } }).then(load);
+                    }}
+                  />
+                ) : null}
                 <Select
                   value={p.guest_status ?? "no_response"}
                   className="w-40"
