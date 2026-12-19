@@ -4,6 +4,7 @@ import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { todayIn } from "./dates";
+import { collectMergedPersonIds } from "./forget-chain";
 import { forgottenLabel, nameMatches } from "./forget-rules";
 import { assertAdmin, loadMember } from "./member";
 
@@ -219,30 +220,23 @@ export const forgetPerson = createServerFn({ method: "POST" })
         where person_id = ${personId} and chapter_id = ${chapterId}
       `;
 
-      const mergedIn = await tx<{ merged_id: string | null }>`
-        select detail->>'mergedId' as merged_id
-        from audit_log
-        where chapter_id = ${chapterId}
-          and entity = 'person'
-          and entity_id = ${personId}
-          and action = 'person_merged'
-      `;
-      const mergedIds = mergedIn.map((row) => row.merged_id).filter((id): id is string => Boolean(id));
-      if (mergedIds.length > 0) {
-        await tx`
-          update audit_log
-          set detail = '{"forgotten": true}'::jsonb
+      const mergedIds = await collectMergedPersonIds(personId, async (known) => {
+        const rows = await tx<{ merged_id: string | null }>`
+          select detail->>'mergedId' as merged_id
+          from audit_log
           where chapter_id = ${chapterId}
             and entity = 'person'
-            and entity_id = any(${mergedIds}::text[])
+            and entity_id = any(${known}::text[])
+            and action = 'person_merged'
         `;
-      }
+        return rows.map((row) => row.merged_id);
+      });
       await tx`
         update audit_log
         set detail = '{"forgotten": true}'::jsonb
         where chapter_id = ${chapterId}
           and entity = 'person'
-          and entity_id = ${personId}
+          and entity_id = any(${mergedIds}::text[])
           and id <> ${auditId}
       `;
 

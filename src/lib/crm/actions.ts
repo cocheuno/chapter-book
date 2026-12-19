@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql } from "@/lib/db";
+import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { nid, lowerEmail, partySizeInRange } from "./ids";
 import { CONFERENCE_CHECKLIST, GOLD_MASS_CHECKLIST, OCCASIONS, isSingularOffice, roleLabel } from "./constants";
@@ -576,7 +576,6 @@ export const createPerson = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
     const email = lowerEmail(data.email);
     const given = data.givenName.trim();
     const family = data.familyName.trim();
@@ -594,88 +593,94 @@ export const createPerson = createServerFn({ method: "POST" })
       suffix,
       postNominals,
     });
-    if (email) {
-      const dup = await findPersonByEmail(sql, m.chapterId, email);
-      if (dup) {
-        return { id: dup.id, duplicate: true, name: dup.display_name, reason: "email" as const };
-      }
-    } else {
-      const dup = await sql<{ id: string; display_name: string }>`
-        select id, display_name from persons
-        where chapter_id = ${m.chapterId}
-          and forgotten_at is null
-          and (
-            lower(display_name) = ${foldName(name)}
-            or (
-              lower(coalesce(given_name, '')) = ${foldName(given)}
-              and lower(coalesce(family_name, '')) = ${foldName(family)}
-            )
-          )
-      `;
-      if (dup[0]) {
-        return { id: dup[0].id, duplicate: true, name: dup[0].display_name, reason: "name" as const };
-      }
-    }
-    const id = nid();
-    try {
-      await sql`
-        insert into persons (
-          id, chapter_id, display_name, given_name, family_name, middle_name, middle_initial, suffix,
-          honorific, religious_title, academic_title, post_nominals, salutation_override,
-          email, phone, mobile, street, street2, city, state, postal_code, country, website, dietary, notes, created_by
-        )
-        values (
-          ${id}, ${m.chapterId}, ${name}, ${given}, ${family}, ${mid.middleName}, ${mid.middleInitial}, ${suffix},
-          ${honorific}, ${data.religiousTitle || null}, ${data.academicTitle || null}, ${postNominals}, ${salutationOverride},
-          ${email}, ${data.phone || null}, ${data.mobile || null}, ${data.street || null}, ${data.street2 || null},
-          ${data.city || null}, ${data.state || null}, ${data.postalCode || null},
-          ${data.country || "United States"}, ${data.website || null}, ${data.dietary || null}, ${data.notes || null}, ${m.userId}
-        )
-      `;
-    } catch (err) {
-      if (!isUniqueViolation(err)) throw err;
+    return withTransaction(async (tx) => {
       if (email) {
-        const again = await findPersonByEmail(sql, m.chapterId, email);
-        if (again) {
-          return { id: again.id, duplicate: true, name: again.display_name, reason: "email" as const };
+        const dup = await findPersonByEmail(tx, m.chapterId, email);
+        if (dup) {
+          return { id: dup.id, duplicate: true, name: dup.display_name, reason: "email" as const };
         }
       } else {
-        const again = await sql<{ id: string; display_name: string }>`
+        const dup = await tx<{ id: string; display_name: string }>`
           select id, display_name from persons
           where chapter_id = ${m.chapterId}
             and forgotten_at is null
-            and lower(display_name) = ${foldName(name)}
+            and (
+              lower(display_name) = ${foldName(name)}
+              or (
+                lower(coalesce(given_name, '')) = ${foldName(given)}
+                and lower(coalesce(family_name, '')) = ${foldName(family)}
+              )
+            )
         `;
-        if (again[0]) {
-          return { id: again[0].id, duplicate: true, name: again[0].display_name, reason: "name" as const };
+        if (dup[0]) {
+          return { id: dup[0].id, duplicate: true, name: dup[0].display_name, reason: "name" as const };
         }
       }
-      throw new Error("That person is already in the book.");
-    }
-    for (const r of data.roles) {
-      await sql`insert into person_roles (person_id, role_key) values (${id}, ${r})`;
-    }
-    const seenOrg = new Set<string>();
-    for (const p of data.partners ?? []) {
-      if (!p.organizationId || seenOrg.has(p.organizationId)) continue;
-      seenOrg.add(p.organizationId);
-      const org = await sql<{ id: string }>`
-        select id from organizations where id = ${p.organizationId} and chapter_id = ${m.chapterId}
-      `;
-      if (!org[0]) continue;
+      const id = nid();
       try {
-        await sql`
-          insert into affiliations (id, chapter_id, person_id, target_type, organization_id, role_key, is_primary)
-          values (
-            ${nid()}, ${m.chapterId}, ${id}, ${"organization"},
-            ${p.organizationId}, ${p.roleKey || "other"}, ${false}
-          )
-        `;
+        await withSavepoint(tx, async () => {
+          await tx`
+            insert into persons (
+              id, chapter_id, display_name, given_name, family_name, middle_name, middle_initial, suffix,
+              honorific, religious_title, academic_title, post_nominals, salutation_override,
+              email, phone, mobile, street, street2, city, state, postal_code, country, website, dietary, notes, created_by
+            )
+            values (
+              ${id}, ${m.chapterId}, ${name}, ${given}, ${family}, ${mid.middleName}, ${mid.middleInitial}, ${suffix},
+              ${honorific}, ${data.religiousTitle || null}, ${data.academicTitle || null}, ${postNominals}, ${salutationOverride},
+              ${email}, ${data.phone || null}, ${data.mobile || null}, ${data.street || null}, ${data.street2 || null},
+              ${data.city || null}, ${data.state || null}, ${data.postalCode || null},
+              ${data.country || "United States"}, ${data.website || null}, ${data.dietary || null}, ${data.notes || null}, ${m.userId}
+            )
+          `;
+        });
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
+        if (email) {
+          const again = await findPersonByEmail(tx, m.chapterId, email);
+          if (again) {
+            return { id: again.id, duplicate: true, name: again.display_name, reason: "email" as const };
+          }
+        } else {
+          const again = await tx<{ id: string; display_name: string }>`
+            select id, display_name from persons
+            where chapter_id = ${m.chapterId}
+              and forgotten_at is null
+              and lower(display_name) = ${foldName(name)}
+          `;
+          if (again[0]) {
+            return { id: again[0].id, duplicate: true, name: again[0].display_name, reason: "name" as const };
+          }
+        }
+        throw new Error("That person is already in the book.");
       }
-    }
-    return { id, duplicate: false };
+      for (const r of data.roles) {
+        await tx`insert into person_roles (person_id, role_key) values (${id}, ${r})`;
+      }
+      const seenOrg = new Set<string>();
+      for (const p of data.partners ?? []) {
+        if (!p.organizationId || seenOrg.has(p.organizationId)) continue;
+        seenOrg.add(p.organizationId);
+        const org = await tx<{ id: string }>`
+          select id from organizations where id = ${p.organizationId} and chapter_id = ${m.chapterId}
+        `;
+        if (!org[0]) continue;
+        try {
+          await withSavepoint(tx, async () => {
+            await tx`
+              insert into affiliations (id, chapter_id, person_id, target_type, organization_id, role_key, is_primary)
+              values (
+                ${nid()}, ${m.chapterId}, ${id}, ${"organization"},
+                ${p.organizationId}, ${p.roleKey || "other"}, ${false}
+              )
+            `;
+          });
+        } catch (err) {
+          if (!isUniqueViolation(err)) throw err;
+        }
+      }
+      return { id, duplicate: false };
+    });
   });
 
 export const updatePerson = createServerFn({ method: "POST" })
@@ -691,90 +696,92 @@ export const updatePerson = createServerFn({ method: "POST" })
     const family = data.familyName.trim();
     const mid = splitMiddle(data.middleName ?? data.middleInitial);
     const suffix = (data.suffix ?? "").trim() || null;
-    let postSource = data.postNominals;
-    let saluteSource = data.salutationOverride;
-    if (postSource === undefined || saluteSource === undefined) {
-      const stored = await sql<{ post_nominals: string | null; salutation_override: string | null }>`
-        select post_nominals, salutation_override from persons
+    return withTransaction(async (tx) => {
+      let postSource = data.postNominals;
+      let saluteSource = data.salutationOverride;
+      if (postSource === undefined || saluteSource === undefined) {
+        const stored = await tx<{ post_nominals: string | null; salutation_override: string | null }>`
+          select post_nominals, salutation_override from persons
+          where id = ${data.id} and chapter_id = ${m.chapterId}
+        `;
+        if (!stored[0]) throw new Error("Person not found");
+        if (postSource === undefined) postSource = stored[0].post_nominals ?? "";
+        if (saluteSource === undefined) saluteSource = stored[0].salutation_override ?? "";
+      }
+      const postNominals = postNominalsText(postSource) || null;
+      const salutationOverride = (saluteSource ?? "").trim() || null;
+      const honorific = composedHonorific(data.religiousTitle, data.academicTitle);
+      const name = composePersonName({
+        religiousTitle: data.religiousTitle,
+        academicTitle: data.academicTitle,
+        givenName: given,
+        middleName: mid.middleName,
+        familyName: family,
+        suffix,
+        postNominals,
+      });
+      if (email) {
+        const taken = await findPersonByEmail(tx, m.chapterId, email);
+        if (taken && taken.id !== data.id) {
+          throw new Error(`That email already belongs to ${taken.display_name}.`);
+        }
+        if (taken && taken.id === data.id && taken.via === "other") {
+          await tx`
+            delete from person_emails
+            where person_id = ${data.id} and chapter_id = ${m.chapterId} and lower(email) = ${email}
+          `;
+        }
+      } else {
+        const taken = await tx<{ id: string; display_name: string }>`
+          select id, display_name from persons
+          where chapter_id = ${m.chapterId}
+            and forgotten_at is null
+            and id <> ${data.id}
+            and (
+              lower(display_name) = ${foldName(name)}
+              or (
+                lower(coalesce(given_name, '')) = ${foldName(given)}
+                and lower(coalesce(family_name, '')) = ${foldName(family)}
+              )
+            )
+        `;
+        if (taken[0]) {
+          throw new Error(`${taken[0].display_name} is already in the book. Add an email if this is someone else.`);
+        }
+      }
+      await tx`
+        update persons set
+          display_name = ${name},
+          given_name = ${given},
+          family_name = ${family},
+          middle_name = ${mid.middleName},
+          middle_initial = ${mid.middleInitial},
+          suffix = ${suffix},
+          honorific = ${honorific},
+          religious_title = ${data.religiousTitle || null},
+          academic_title = ${data.academicTitle || null},
+          email = ${lowerEmail(data.email)},
+          phone = ${data.phone || null},
+          mobile = ${data.mobile || null},
+          street = ${data.street || null},
+          street2 = ${data.street2 || null},
+          city = ${data.city || null},
+          state = ${data.state || null},
+          postal_code = ${data.postalCode || null},
+          country = ${data.country || null},
+          website = ${data.website || null},
+          dietary = ${data.dietary || null},
+          notes = ${data.notes || null},
+          post_nominals = ${postNominals},
+          salutation_override = ${salutationOverride}
         where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
-      if (!stored[0]) throw new Error("Person not found");
-      if (postSource === undefined) postSource = stored[0].post_nominals ?? "";
-      if (saluteSource === undefined) saluteSource = stored[0].salutation_override ?? "";
-    }
-    const postNominals = postNominalsText(postSource) || null;
-    const salutationOverride = (saluteSource ?? "").trim() || null;
-    const honorific = composedHonorific(data.religiousTitle, data.academicTitle);
-    const name = composePersonName({
-      religiousTitle: data.religiousTitle,
-      academicTitle: data.academicTitle,
-      givenName: given,
-      middleName: mid.middleName,
-      familyName: family,
-      suffix,
-      postNominals,
+      await tx`delete from person_roles where person_id = ${data.id}`;
+      for (const r of data.roles) {
+        await tx`insert into person_roles (person_id, role_key) values (${data.id}, ${r})`;
+      }
+      return { ok: true };
     });
-    if (email) {
-      const taken = await findPersonByEmail(sql, m.chapterId, email);
-      if (taken && taken.id !== data.id) {
-        throw new Error(`That email already belongs to ${taken.display_name}.`);
-      }
-      if (taken && taken.id === data.id && taken.via === "other") {
-        await sql`
-          delete from person_emails
-          where person_id = ${data.id} and chapter_id = ${m.chapterId} and lower(email) = ${email}
-        `;
-      }
-    } else {
-      const taken = await sql<{ id: string; display_name: string }>`
-        select id, display_name from persons
-        where chapter_id = ${m.chapterId}
-          and forgotten_at is null
-          and id <> ${data.id}
-          and (
-            lower(display_name) = ${foldName(name)}
-            or (
-              lower(coalesce(given_name, '')) = ${foldName(given)}
-              and lower(coalesce(family_name, '')) = ${foldName(family)}
-            )
-          )
-      `;
-      if (taken[0]) {
-        throw new Error(`${taken[0].display_name} is already in the book. Add an email if this is someone else.`);
-      }
-    }
-    await sql`
-      update persons set
-        display_name = ${name},
-        given_name = ${given},
-        family_name = ${family},
-        middle_name = ${mid.middleName},
-        middle_initial = ${mid.middleInitial},
-        suffix = ${suffix},
-        honorific = ${honorific},
-        religious_title = ${data.religiousTitle || null},
-        academic_title = ${data.academicTitle || null},
-        email = ${lowerEmail(data.email)},
-        phone = ${data.phone || null},
-        mobile = ${data.mobile || null},
-        street = ${data.street || null},
-        street2 = ${data.street2 || null},
-        city = ${data.city || null},
-        state = ${data.state || null},
-        postal_code = ${data.postalCode || null},
-        country = ${data.country || null},
-        website = ${data.website || null},
-        dietary = ${data.dietary || null},
-        notes = ${data.notes || null},
-        post_nominals = ${postNominals},
-        salutation_override = ${salutationOverride}
-      where id = ${data.id} and chapter_id = ${m.chapterId}
-    `;
-    await sql`delete from person_roles where person_id = ${data.id}`;
-    for (const r of data.roles) {
-      await sql`insert into person_roles (person_id, role_key) values (${data.id}, ${r})`;
-    }
-    return { ok: true };
   });
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -1068,68 +1075,71 @@ export const createOrganization = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
     const name = data.name.trim();
     const city = (data.city ?? "").trim();
-    const dup = await sql<{ id: string; name: string }>`
-      select id, name from organizations
-      where chapter_id = ${m.chapterId}
-        and lower(name) = ${foldName(name)}
-        and lower(coalesce(city, '')) = ${city.toLowerCase()}
-    `;
-    if (dup[0]) {
-      throw new Error(
-        city ? `${dup[0].name} is already a partner in ${city}.` : `${dup[0].name} is already a partner.`,
-      );
-    }
-    const id = nid();
     const schoolish = data.typeKey === "high_school" || data.typeKey === "university";
-    try {
-      await sql`
-        insert into organizations (
-          id, chapter_id, name, type_key, parent_id, street, street2, city, state, postal_code, country,
-          website, main_email, main_phone, notes, is_venue, is_invitation_partner, preferred_door
-        )
-        values (
-          ${id}, ${m.chapterId}, ${data.name.trim()}, ${data.typeKey}, ${data.parentId ?? null},
-          ${data.street?.trim() || null}, ${data.street2?.trim() || null},
-          ${data.city || null}, ${data.state || null}, ${data.postalCode?.trim() || null},
-          ${data.country || "United States"},
-          ${data.website?.trim() || null}, ${lowerEmail(data.mainEmail)}, ${data.mainPhone || null},
-          ${data.notes?.trim() || null},
-          ${data.typeKey !== "diocese" && data.typeKey !== "high_school"}, ${true},
-          ${schoolish ? "science_chair" : null}
-        )
+    return withTransaction(async (tx) => {
+      const dup = await tx<{ id: string; name: string }>`
+        select id, name from organizations
+        where chapter_id = ${m.chapterId}
+          and lower(name) = ${foldName(name)}
+          and lower(coalesce(city, '')) = ${city.toLowerCase()}
       `;
-    } catch (err) {
-      if (isUniqueViolation(err)) {
+      if (dup[0]) {
         throw new Error(
-          city ? `${name} is already a partner in ${city}.` : `${name} is already a partner.`,
+          city ? `${dup[0].name} is already a partner in ${city}.` : `${dup[0].name} is already a partner.`,
         );
       }
-      throw err;
-    }
-    const seen = new Set<string>();
-    for (const p of data.people ?? []) {
-      if (!p.personId || seen.has(p.personId)) continue;
-      seen.add(p.personId);
-      const exists = await sql<{ id: string }>`
-        select id from persons where id = ${p.personId} and chapter_id = ${m.chapterId}
-      `;
-      if (!exists[0]) continue;
+      const id = nid();
       try {
-        await sql`
-          insert into affiliations (id, chapter_id, person_id, target_type, organization_id, role_key, is_primary)
+        await tx`
+          insert into organizations (
+            id, chapter_id, name, type_key, parent_id, street, street2, city, state, postal_code, country,
+            website, main_email, main_phone, notes, is_venue, is_invitation_partner, preferred_door
+          )
           values (
-            ${nid()}, ${m.chapterId}, ${p.personId}, ${"organization"},
-            ${id}, ${p.roleKey || "other"}, ${false}
+            ${id}, ${m.chapterId}, ${data.name.trim()}, ${data.typeKey}, ${data.parentId ?? null},
+            ${data.street?.trim() || null}, ${data.street2?.trim() || null},
+            ${data.city || null}, ${data.state || null}, ${data.postalCode?.trim() || null},
+            ${data.country || "United States"},
+            ${data.website?.trim() || null}, ${lowerEmail(data.mainEmail)}, ${data.mainPhone || null},
+            ${data.notes?.trim() || null},
+            ${data.typeKey !== "diocese" && data.typeKey !== "high_school"}, ${true},
+            ${schoolish ? "science_chair" : null}
           )
         `;
       } catch (err) {
-        if (!isUniqueViolation(err)) throw err;
+        if (isUniqueViolation(err)) {
+          throw new Error(
+            city ? `${name} is already a partner in ${city}.` : `${name} is already a partner.`,
+          );
+        }
+        throw err;
       }
-    }
-    return { id };
+      const seen = new Set<string>();
+      for (const p of data.people ?? []) {
+        if (!p.personId || seen.has(p.personId)) continue;
+        seen.add(p.personId);
+        const exists = await tx<{ id: string }>`
+          select id from persons where id = ${p.personId} and chapter_id = ${m.chapterId}
+        `;
+        if (!exists[0]) continue;
+        try {
+          await withSavepoint(tx, async () => {
+            await tx`
+              insert into affiliations (id, chapter_id, person_id, target_type, organization_id, role_key, is_primary)
+              values (
+                ${nid()}, ${m.chapterId}, ${p.personId}, ${"organization"},
+                ${id}, ${p.roleKey || "other"}, ${false}
+              )
+            `;
+          });
+        } catch (err) {
+          if (!isUniqueViolation(err)) throw err;
+        }
+      }
+      return { id };
+    });
   });
 
 export const updateOrganization = createServerFn({ method: "POST" })
@@ -1375,54 +1385,55 @@ export const createEvent = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
     const id = nid();
     const venue = data.hostParishId || data.venueOrganizationId || null;
     const title = data.title.trim();
-    const sameTitle = await sql<{ id: string; title: string }>`
-      select id, title from events
-      where chapter_id = ${m.chapterId}
-        and lower(title) = ${foldName(title)}
-        and status <> 'cancelled'
-    `;
-    if (sameTitle[0]) {
-      throw new Error(`${sameTitle[0].title} is already on the calendar.`);
-    }
-    try {
-      await sql`
-        insert into events (id, chapter_id, type_key, title, status, admission, starts_at, timezone, venue_organization_id, venue_detail)
-        values (
-          ${id}, ${m.chapterId}, ${data.typeKey}, ${title}, ${"planning"}, ${data.admission ?? "free"},
-          ${data.startsAt || null}, ${m.timezone}, ${venue}, ${data.venueDetail || null}
-        )
+    return withTransaction(async (tx) => {
+      const sameTitle = await tx<{ id: string; title: string }>`
+        select id, title from events
+        where chapter_id = ${m.chapterId}
+          and lower(title) = ${foldName(title)}
+          and status <> 'cancelled'
       `;
-    } catch (err) {
-      if (isUniqueViolation(err)) throw new Error(`${title} is already on the calendar.`);
-      throw err;
-    }
-    if (data.typeKey === "gold_mass") {
-      await sql`
-        insert into event_slots (event_id, slot_key, text_value, organization_id)
-        values (${id}, ${"liturgical_occasion"}, ${data.occasion || "st_albert"}, null)
-      `;
-      if (data.hostParishId) {
-        await sql`
-          insert into event_slots (event_id, slot_key, organization_id)
-          values (${id}, ${"host_parish"}, ${data.hostParishId})
-        `;
+      if (sameTitle[0]) {
+        throw new Error(`${sameTitle[0].title} is already on the calendar.`);
       }
-    }
-    if (data.theme) {
-      await sql`insert into event_slots (event_id, slot_key, text_value) values (${id}, ${"theme"}, ${data.theme})`;
-    }
-    if (data.companionEventId) {
-      const a = data.companionEventId < id ? data.companionEventId : id;
-      const b = data.companionEventId < id ? id : data.companionEventId;
-      await sql`insert into event_links (event_id_a, event_id_b) values (${a}, ${b})`;
-    }
-    await spawnChecklist(sql, m.chapterId, id, data.typeKey, data.startsAt || null);
-    if (data.webPage) await ensureEventWebPage(sql, m.chapterId, id);
-    return { id };
+      try {
+        await tx`
+          insert into events (id, chapter_id, type_key, title, status, admission, starts_at, timezone, venue_organization_id, venue_detail)
+          values (
+            ${id}, ${m.chapterId}, ${data.typeKey}, ${title}, ${"planning"}, ${data.admission ?? "free"},
+            ${data.startsAt || null}, ${m.timezone}, ${venue}, ${data.venueDetail || null}
+          )
+        `;
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Error(`${title} is already on the calendar.`);
+        throw err;
+      }
+      if (data.typeKey === "gold_mass") {
+        await tx`
+          insert into event_slots (event_id, slot_key, text_value, organization_id)
+          values (${id}, ${"liturgical_occasion"}, ${data.occasion || "st_albert"}, null)
+        `;
+        if (data.hostParishId) {
+          await tx`
+            insert into event_slots (event_id, slot_key, organization_id)
+            values (${id}, ${"host_parish"}, ${data.hostParishId})
+          `;
+        }
+      }
+      if (data.theme) {
+        await tx`insert into event_slots (event_id, slot_key, text_value) values (${id}, ${"theme"}, ${data.theme})`;
+      }
+      if (data.companionEventId) {
+        const a = data.companionEventId < id ? data.companionEventId : id;
+        const b = data.companionEventId < id ? id : data.companionEventId;
+        await tx`insert into event_links (event_id_a, event_id_b) values (${a}, ${b})`;
+      }
+      await spawnChecklist(tx, m.chapterId, id, data.typeKey, data.startsAt || null);
+      if (data.webPage) await ensureEventWebPage(tx, m.chapterId, id);
+      return { id };
+    });
   });
 
 export const updateEvent = createServerFn({ method: "POST" })
@@ -1449,51 +1460,60 @@ export const updateEvent = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const cur = await sql<{ type_key: string; starts_at: string | null; venue_organization_id: string | null; venue_detail: string | null }>`
-      select type_key, starts_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
-    `;
-    if (!cur[0]) throw new Error("Event not found");
-    if (data.status === "confirmed" || data.status === "complete") {
-      const starts = data.startsAt ?? cur[0].starts_at;
-      const venue = data.venueOrganizationId !== undefined ? data.venueOrganizationId : cur[0].venue_organization_id;
-      const detail = data.venueDetail !== undefined ? data.venueDetail : cur[0].venue_detail;
-      const host = await sql<{ organization_id: string | null }>`
-        select organization_id from event_slots where event_id = ${data.id} and slot_key = 'host_parish'
+    return withTransaction(async (tx) => {
+      const cur = await tx<{ type_key: string; starts_at: string | null; venue_organization_id: string | null; venue_detail: string | null }>`
+        select type_key, starts_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
-      const hostId = data.hostParishId !== undefined ? data.hostParishId : host[0]?.organization_id;
-      if (!starts) throw new Error("Set a date before confirming.");
-      if (!venue && !detail) throw new Error("Set a venue before confirming.");
-      if (cur[0].type_key === "gold_mass" && !hostId) throw new Error("Set host parish before confirming.");
-    }
-    await sql`
-      update events set
-        title = coalesce(${data.title ?? null}, title),
-        status = coalesce(${data.status ?? null}, status),
-        admission = coalesce(${data.admission ?? null}, admission),
-        starts_at = coalesce(${data.startsAt ?? null}, starts_at),
-        venue_organization_id = ${data.venueOrganizationId === undefined ? cur[0].venue_organization_id : data.venueOrganizationId},
-        venue_detail = coalesce(${data.venueDetail ?? null}, venue_detail),
-        celebrant_id = ${data.celebrantId === undefined ? (await sql<{ celebrant_id: string | null }>`select celebrant_id from events where id = ${data.id}`)[0]?.celebrant_id : data.celebrantId},
-        summary = coalesce(${data.summary ?? null}, summary),
-        internal_notes = coalesce(${data.internalNotes ?? null}, internal_notes)
-      where id = ${data.id} and chapter_id = ${m.chapterId}
-    `;
-    async function upsertSlot(key: string, text: string | null, person: string | null, org: string | null) {
-      await sql`delete from event_slots where event_id = ${data.id} and slot_key = ${key}`;
-      if (text || person || org) {
-        await sql`
-          insert into event_slots (event_id, slot_key, text_value, person_id, organization_id)
-          values (${data.id}, ${key}, ${text}, ${person}, ${org})
+      if (!cur[0]) throw new Error("Event not found");
+      if (data.status === "confirmed" || data.status === "complete") {
+        const starts = data.startsAt ?? cur[0].starts_at;
+        const venue = data.venueOrganizationId !== undefined ? data.venueOrganizationId : cur[0].venue_organization_id;
+        const detail = data.venueDetail !== undefined ? data.venueDetail : cur[0].venue_detail;
+        const host = await tx<{ organization_id: string | null }>`
+          select organization_id from event_slots where event_id = ${data.id} and slot_key = 'host_parish'
         `;
+        const hostId = data.hostParishId !== undefined ? data.hostParishId : host[0]?.organization_id;
+        if (!starts) throw new Error("Set a date before confirming.");
+        if (!venue && !detail) throw new Error("Set a venue before confirming.");
+        if (cur[0].type_key === "gold_mass" && !hostId) throw new Error("Set host parish before confirming.");
       }
-    }
-    if (data.occasion) await upsertSlot("liturgical_occasion", data.occasion, null, null);
-    if (data.hostParishId !== undefined) await upsertSlot("host_parish", null, null, data.hostParishId);
-    if (data.homilistId !== undefined) await upsertSlot("homilist", null, data.homilistId, null);
-    if (data.intendedAudience !== undefined) await upsertSlot("intended_audience", data.intendedAudience || null, null, null);
-    if (data.theme !== undefined) await upsertSlot("theme", data.theme || null, null, null);
-    return { ok: true };
+      const storedCelebrant =
+        data.celebrantId === undefined
+          ? (
+              await tx<{ celebrant_id: string | null }>`
+                select celebrant_id from events where id = ${data.id}
+              `
+            )[0]?.celebrant_id
+          : data.celebrantId;
+      await tx`
+        update events set
+          title = coalesce(${data.title ?? null}, title),
+          status = coalesce(${data.status ?? null}, status),
+          admission = coalesce(${data.admission ?? null}, admission),
+          starts_at = coalesce(${data.startsAt ?? null}, starts_at),
+          venue_organization_id = ${data.venueOrganizationId === undefined ? cur[0].venue_organization_id : data.venueOrganizationId},
+          venue_detail = coalesce(${data.venueDetail ?? null}, venue_detail),
+          celebrant_id = ${storedCelebrant},
+          summary = coalesce(${data.summary ?? null}, summary),
+          internal_notes = coalesce(${data.internalNotes ?? null}, internal_notes)
+        where id = ${data.id} and chapter_id = ${m.chapterId}
+      `;
+      async function upsertSlot(key: string, text: string | null, person: string | null, org: string | null) {
+        await tx`delete from event_slots where event_id = ${data.id} and slot_key = ${key}`;
+        if (text || person || org) {
+          await tx`
+            insert into event_slots (event_id, slot_key, text_value, person_id, organization_id)
+            values (${data.id}, ${key}, ${text}, ${person}, ${org})
+          `;
+        }
+      }
+      if (data.occasion) await upsertSlot("liturgical_occasion", data.occasion, null, null);
+      if (data.hostParishId !== undefined) await upsertSlot("host_parish", null, null, data.hostParishId);
+      if (data.homilistId !== undefined) await upsertSlot("homilist", null, data.homilistId, null);
+      if (data.intendedAudience !== undefined) await upsertSlot("intended_audience", data.intendedAudience || null, null, null);
+      if (data.theme !== undefined) await upsertSlot("theme", data.theme || null, null, null);
+      return { ok: true };
+    });
   });
 
 export const addProgramPiece = createServerFn({ method: "POST" })
@@ -1592,104 +1612,6 @@ export const setTaskDueOn = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const cloneEvent = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(z.object({ eventId: z.string() }).parse)
-  .handler(async ({ context, data }) => {
-    const m = await ctx(context.userId);
-    assertEditor(m.role);
-    const sql = await getSql();
-    const ev = await sql<Record<string, string | null>>`
-      select * from events where id = ${data.eventId} and chapter_id = ${m.chapterId}
-    `;
-    if (!ev[0]) throw new Error("Event not found");
-    const src = ev[0];
-    const id = nid();
-    let title = src.title ?? "Gathering";
-    let starts: string | null = src.starts_at;
-    let year = new Date().getFullYear() + 1;
-    if (starts) {
-      const d = new Date(starts);
-      d.setFullYear(d.getFullYear() + 1);
-      year = d.getFullYear();
-      starts = d.toISOString();
-    }
-    title = title.replace(/20\d{2}/, String(year));
-    if (!/20\d{2}/.test(title)) title = `${title}, ${year}`;
-    const clash = await sql<{ id: string }>`
-      select id from events
-      where chapter_id = ${m.chapterId} and lower(title) = ${foldName(title)} and status <> 'cancelled'
-    `;
-    if (clash[0]) {
-      title = `${title} (copy)`;
-    }
-    await sql`
-      insert into events (id, chapter_id, type_key, title, status, admission, starts_at, timezone, venue_organization_id, venue_detail, celebrant_id, cloned_from_id)
-      values (
-        ${id}, ${m.chapterId}, ${src.type_key}, ${title}, ${"idea"}, ${src.admission === "private" ? "private" : "free"}, ${starts}, ${src.timezone},
-        ${src.venue_organization_id}, ${src.venue_detail}, ${src.celebrant_id}, ${data.eventId}
-      )
-    `;
-    const slots = await sql<{ slot_key: string; text_value: string | null; person_id: string | null; organization_id: string | null }>`
-      select slot_key, text_value, person_id, organization_id from event_slots where event_id = ${data.eventId}
-    `;
-    for (const s of slots) {
-      await sql`
-        insert into event_slots (event_id, slot_key, text_value, person_id, organization_id)
-        values (${id}, ${s.slot_key}, ${s.text_value}, ${s.person_id}, ${s.organization_id})
-      `;
-    }
-    const pieces = await sql<{ kind_key: string; title: string | null; location: string | null }>`
-      select kind_key, title, location from program_pieces where event_id = ${data.eventId}
-    `;
-    let i = 0;
-    for (const p of pieces) {
-      await sql`
-        insert into program_pieces (id, event_id, kind_key, title, location, sort_order)
-        values (${nid()}, ${id}, ${p.kind_key}, ${p.title}, ${p.location}, ${i++})
-      `;
-    }
-    await spawnChecklist(sql, m.chapterId, id, src.type_key ?? "gold_mass", starts);
-    const guests = await sql<{
-      party_type: string;
-      person_id: string | null;
-      organization_id: string | null;
-      kind_key: string;
-      party_size: number;
-      guest_name: string | null;
-      coming_to_mass: boolean;
-      coming_to_dinner: boolean;
-      coming_to_lecture: boolean;
-    }>`
-      select p.party_type, p.person_id, p.organization_id, p.kind_key, p.party_size, p.guest_name,
-             p.coming_to_mass, p.coming_to_dinner, p.coming_to_lecture
-      from participations p
-      left join persons pe on pe.id = p.person_id
-      where p.event_id = ${data.eventId}
-        and (
-          (p.kind_key in ('guest','group_lead') and p.guest_status in ('attended','attending'))
-          or p.kind_key = 'org_publicity'
-        )
-        and (pe.id is null or (pe.forgotten_at is null and pe.status not in ('deceased', 'do_not_contact')))
-    `;
-    for (const g of guests) {
-      await sql`
-        insert into participations (
-          id, chapter_id, event_id, party_type, person_id, organization_id, kind_key, guest_status, publicity_status, party_size, source,
-          guest_name, coming_to_mass, coming_to_dinner, coming_to_lecture
-        )
-        values (
-          ${nid()}, ${m.chapterId}, ${id}, ${g.party_type}, ${g.person_id}, ${g.organization_id}, ${g.kind_key},
-          ${g.kind_key === "org_publicity" ? null : "no_response"},
-          ${g.kind_key === "org_publicity" ? "asked" : null},
-          ${g.party_size}, ${"invite"}, ${g.guest_name},
-          ${g.coming_to_mass ?? true}, ${g.coming_to_dinner ?? false}, ${g.coming_to_lecture ?? false}
-        )
-      `;
-    }
-    return { id, warnedCelebrant: Boolean(src.celebrant_id) };
-  });
-
 /** Throws "Event not found" unless the event belongs to this chapter. */
 async function assertChapterEvent(
   sql: Awaited<ReturnType<typeof getSql>>,
@@ -1701,6 +1623,105 @@ async function assertChapterEvent(
   `;
   if (!rows[0]) throw new Error("Event not found");
 }
+
+export const cloneEvent = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ eventId: z.string() }).parse)
+  .handler(async ({ context, data }) => {
+    const m = await ctx(context.userId);
+    assertEditor(m.role);
+    return withTransaction(async (tx) => {
+      const ev = await tx<Record<string, string | null>>`
+        select * from events where id = ${data.eventId} and chapter_id = ${m.chapterId}
+      `;
+      if (!ev[0]) throw new Error("Event not found");
+      const src = ev[0];
+      const id = nid();
+      let title = src.title ?? "Gathering";
+      let starts: string | null = src.starts_at;
+      let year = new Date().getFullYear() + 1;
+      if (starts) {
+        const d = new Date(starts);
+        d.setFullYear(d.getFullYear() + 1);
+        year = d.getFullYear();
+        starts = d.toISOString();
+      }
+      title = title.replace(/20\d{2}/, String(year));
+      if (!/20\d{2}/.test(title)) title = `${title}, ${year}`;
+      const clash = await tx<{ id: string }>`
+        select id from events
+        where chapter_id = ${m.chapterId} and lower(title) = ${foldName(title)} and status <> 'cancelled'
+      `;
+      if (clash[0]) {
+        title = `${title} (copy)`;
+      }
+      await tx`
+        insert into events (id, chapter_id, type_key, title, status, admission, starts_at, timezone, venue_organization_id, venue_detail, celebrant_id, cloned_from_id)
+        values (
+          ${id}, ${m.chapterId}, ${src.type_key}, ${title}, ${"idea"}, ${src.admission === "private" ? "private" : "free"}, ${starts}, ${src.timezone},
+          ${src.venue_organization_id}, ${src.venue_detail}, ${src.celebrant_id}, ${data.eventId}
+        )
+      `;
+      const slots = await tx<{ slot_key: string; text_value: string | null; person_id: string | null; organization_id: string | null }>`
+        select slot_key, text_value, person_id, organization_id from event_slots where event_id = ${data.eventId}
+      `;
+      for (const s of slots) {
+        await tx`
+          insert into event_slots (event_id, slot_key, text_value, person_id, organization_id)
+          values (${id}, ${s.slot_key}, ${s.text_value}, ${s.person_id}, ${s.organization_id})
+        `;
+      }
+      const pieces = await tx<{ kind_key: string; title: string | null; location: string | null }>`
+        select kind_key, title, location from program_pieces where event_id = ${data.eventId}
+      `;
+      let i = 0;
+      for (const p of pieces) {
+        await tx`
+          insert into program_pieces (id, event_id, kind_key, title, location, sort_order)
+          values (${nid()}, ${id}, ${p.kind_key}, ${p.title}, ${p.location}, ${i++})
+        `;
+      }
+      await spawnChecklist(tx, m.chapterId, id, src.type_key ?? "gold_mass", starts);
+      const guests = await tx<{
+        party_type: string;
+        person_id: string | null;
+        organization_id: string | null;
+        kind_key: string;
+        party_size: number;
+        guest_name: string | null;
+        coming_to_mass: boolean;
+        coming_to_dinner: boolean;
+        coming_to_lecture: boolean;
+      }>`
+        select p.party_type, p.person_id, p.organization_id, p.kind_key, p.party_size, p.guest_name,
+               p.coming_to_mass, p.coming_to_dinner, p.coming_to_lecture
+        from participations p
+        left join persons pe on pe.id = p.person_id
+        where p.event_id = ${data.eventId}
+          and (
+            (p.kind_key in ('guest','group_lead') and p.guest_status in ('attended','attending'))
+            or p.kind_key = 'org_publicity'
+          )
+          and (pe.id is null or (pe.forgotten_at is null and pe.status not in ('deceased', 'do_not_contact')))
+      `;
+      for (const g of guests) {
+        await tx`
+          insert into participations (
+            id, chapter_id, event_id, party_type, person_id, organization_id, kind_key, guest_status, publicity_status, party_size, source,
+            guest_name, coming_to_mass, coming_to_dinner, coming_to_lecture
+          )
+          values (
+            ${nid()}, ${m.chapterId}, ${id}, ${g.party_type}, ${g.person_id}, ${g.organization_id}, ${g.kind_key},
+            ${g.kind_key === "org_publicity" ? null : "no_response"},
+            ${g.kind_key === "org_publicity" ? "asked" : null},
+            ${g.party_size}, ${"invite"}, ${g.guest_name},
+            ${g.coming_to_mass ?? true}, ${g.coming_to_dinner ?? false}, ${g.coming_to_lecture ?? false}
+          )
+        `;
+      }
+      return { id, warnedCelebrant: Boolean(src.celebrant_id) };
+    });
+  });
 
 export const listInvites = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -2048,66 +2069,68 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
     const email = lowerEmail(data.email);
     const name = data.displayName.trim();
     const parts = splitWalkupName(name);
-    let personId: string | null = null;
-    if (email) {
-      const found = await findPersonByEmail(sql, m.chapterId, email);
-      personId = found?.id ?? null;
-    }
-    if (!personId) {
-      const found = await sql<{ id: string; email: string | null }>`
-        select id, email from persons
-        where chapter_id = ${m.chapterId}
-          and forgotten_at is null
-          and (
-            lower(display_name) = ${foldName(name)}
-            or (
-              lower(coalesce(given_name, '')) = ${foldName(parts.givenName)}
-              and lower(coalesce(family_name, '')) = ${foldName(parts.familyName ?? "")}
-              and ${parts.familyName}::text is not null
+    return withTransaction(async (tx) => {
+      let personId: string | null = null;
+      if (email) {
+        const found = await findPersonByEmail(tx, m.chapterId, email);
+        personId = found?.id ?? null;
+      }
+      if (!personId) {
+        const found = await tx<{ id: string; email: string | null }>`
+          select id, email from persons
+          where chapter_id = ${m.chapterId}
+            and forgotten_at is null
+            and (
+              lower(display_name) = ${foldName(name)}
+              or (
+                lower(coalesce(given_name, '')) = ${foldName(parts.givenName)}
+                and lower(coalesce(family_name, '')) = ${foldName(parts.familyName ?? "")}
+                and ${parts.familyName}::text is not null
+              )
             )
-          )
-      `;
-      if (found.length > 1 && !email) {
-        throw new Error(`Several people are named ${name}. Add an email so we can tell them apart.`);
-      }
-      if (found.length === 1) personId = found[0].id;
-    }
-    if (!personId) {
-      personId = nid();
-      await sql`
-        insert into persons (id, chapter_id, display_name, given_name, family_name, email, dietary, source, created_by, country)
-        values (${personId}, ${m.chapterId}, ${name}, ${parts.givenName || null}, ${parts.familyName}, ${email}, ${data.dietary || null}, ${"walkup"}, ${m.userId}, ${"United States"})
-      `;
-      await sql`insert into person_roles (person_id, role_key) values (${personId}, ${"friend"})`;
-    } else {
-      await assertPersonOpen(sql, m.chapterId, personId);
-      if (data.dietary) {
-        await sql`
-          update persons set dietary = coalesce(dietary, ${data.dietary})
-          where id = ${personId} and chapter_id = ${m.chapterId} and forgotten_at is null
         `;
+        if (found.length > 1 && !email) {
+          throw new Error(`Several people are named ${name}. Add an email so we can tell them apart.`);
+        }
+        if (found.length === 1) personId = found[0].id;
       }
-    }
-    const existing = await sql<{ id: string; guest_status: string | null }>`
-      select id, guest_status from participations
-      where event_id = ${data.eventId} and person_id = ${personId} and party_type = 'person'
-    `;
-    if (existing[0]) {
-      await assertAdmitConsent(sql, m.chapterId, existing[0].id);
-      await sql`
-        update participations set
-          guest_status = 'attended',
-          checked_in_at = coalesce(checked_in_at, now()),
-          dietary_for_this_event = coalesce(dietary_for_this_event, ${data.dietary || null})
-        where id = ${existing[0].id}
+      if (!personId) {
+        personId = nid();
+        await tx`
+          insert into persons (id, chapter_id, display_name, given_name, family_name, email, dietary, source, created_by, country)
+          values (${personId}, ${m.chapterId}, ${name}, ${parts.givenName || null}, ${parts.familyName}, ${email}, ${data.dietary || null}, ${"walkup"}, ${m.userId}, ${"United States"})
+        `;
+        await tx`insert into person_roles (person_id, role_key) values (${personId}, ${"friend"})`;
+      } else {
+        await assertPersonOpen(tx, m.chapterId, personId);
+        if (data.dietary) {
+          await tx`
+            update persons set dietary = coalesce(dietary, ${data.dietary})
+            where id = ${personId} and chapter_id = ${m.chapterId} and forgotten_at is null
+          `;
+        }
+      }
+      const existing = await tx<{ id: string; guest_status: string | null }>`
+        select id, guest_status from participations
+        where event_id = ${data.eventId} and person_id = ${personId} and party_type = 'person'
       `;
-      return { personId, alreadyInvited: true };
-    }
-    await sql`
-      insert into participations (id, chapter_id, event_id, party_type, person_id, kind_key, guest_status, source, dietary_for_this_event, checked_in_at)
-      values (${nid()}, ${m.chapterId}, ${data.eventId}, ${"person"}, ${personId}, ${"guest"}, ${"attended"}, ${"walkup"}, ${data.dietary || null}, now())
-    `;
-    return { personId, alreadyInvited: false };
+      if (existing[0]) {
+        await assertAdmitConsent(tx, m.chapterId, existing[0].id);
+        await tx`
+          update participations set
+            guest_status = 'attended',
+            checked_in_at = coalesce(checked_in_at, now()),
+            dietary_for_this_event = coalesce(dietary_for_this_event, ${data.dietary || null})
+          where id = ${existing[0].id}
+        `;
+        return { personId, alreadyInvited: true };
+      }
+      await tx`
+        insert into participations (id, chapter_id, event_id, party_type, person_id, kind_key, guest_status, source, dietary_for_this_event, checked_in_at)
+        values (${nid()}, ${m.chapterId}, ${data.eventId}, ${"person"}, ${personId}, ${"guest"}, ${"attended"}, ${"walkup"}, ${data.dietary || null}, now())
+      `;
+      return { personId, alreadyInvited: false };
+    });
   });
 
 export const closeDoor = createServerFn({ method: "POST" })
@@ -2535,93 +2558,94 @@ export const sendMail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    const t = await sql<{ subject: string; body: string; key: string }>`
-      select subject, body, key from mail_templates where id = ${data.templateId} and chapter_id = ${m.chapterId}
-    `;
-    if (!t[0]) throw new Error("Template not found");
-    const ev = data.eventId
-      ? await sql<{
-          title: string;
-          starts_at: string | null;
-          timezone: string | null;
-          venue_detail: string | null;
-          venue_name: string | null;
-        }>`
-          select e.title, e.starts_at, e.timezone, e.venue_detail, o.name as venue_name
-          from events e left join organizations o on o.id = e.venue_organization_id
-          where e.id = ${data.eventId} and e.chapter_id = ${m.chapterId}
-        `
-      : [];
-    if (data.eventId && !ev[0]) throw new Error("Event not found");
-    const eventMeta = eventMetaFrom(ev[0], m.timezone);
-    const { recipients, skips } = await resolveAudience(sql, m, data.audienceSource, data.eventId);
-    if (recipients.length < 1) throw new Error("No one to send to. Check skipped partners and add a chair or front-office email.");
-    if (data.typedCount !== recipients.length) {
-      throw new Error(`Type ${recipients.length} to confirm. That is the exact recipient count.`);
-    }
-    const mailingId = nid();
-    const subjectSnap = mergeFields(t[0].subject, recipients[0], eventMeta, m);
-    const bodySnap = mergeFields(t[0].body, recipients[0], eventMeta, m);
-    await sql`
-      insert into mailings (id, chapter_id, template_id, event_id, subject_snapshot, body_snapshot, audience_source, audience_count, status, created_by, confirmed_by, confirm_typed_count)
-      values (
-        ${mailingId}, ${m.chapterId}, ${data.templateId}, ${data.eventId ?? null},
-        ${subjectSnap}, ${bodySnap}, ${data.audienceSource}, ${recipients.length},
-        ${"sent"}, ${m.userId}, ${m.userId}, ${data.typedCount}
-      )
-    `;
-    for (const s of skips) {
-      await sql`
-        insert into mailing_skips (id, mailing_id, party_type, organization_id, person_id, reason)
+    return withTransaction(async (tx) => {
+      const t = await tx<{ subject: string; body: string; key: string }>`
+        select subject, body, key from mail_templates where id = ${data.templateId} and chapter_id = ${m.chapterId}
+      `;
+      if (!t[0]) throw new Error("Template not found");
+      const ev = data.eventId
+        ? await tx<{
+            title: string;
+            starts_at: string | null;
+            timezone: string | null;
+            venue_detail: string | null;
+            venue_name: string | null;
+          }>`
+            select e.title, e.starts_at, e.timezone, e.venue_detail, o.name as venue_name
+            from events e left join organizations o on o.id = e.venue_organization_id
+            where e.id = ${data.eventId} and e.chapter_id = ${m.chapterId}
+          `
+        : [];
+      if (data.eventId && !ev[0]) throw new Error("Event not found");
+      const eventMeta = eventMetaFrom(ev[0], m.timezone);
+      const { recipients, skips } = await resolveAudience(tx, m, data.audienceSource, data.eventId);
+      if (recipients.length < 1) throw new Error("No one to send to. Check skipped partners and add a chair or front-office email.");
+      if (data.typedCount !== recipients.length) {
+        throw new Error(`Type ${recipients.length} to confirm. That is the exact recipient count.`);
+      }
+      const mailingId = nid();
+      const subjectSnap = mergeFields(t[0].subject, recipients[0], eventMeta, m);
+      const bodySnap = mergeFields(t[0].body, recipients[0], eventMeta, m);
+      await tx`
+        insert into mailings (id, chapter_id, template_id, event_id, subject_snapshot, body_snapshot, audience_source, audience_count, status, created_by, confirmed_by, confirm_typed_count)
         values (
-          ${nid()}, ${mailingId}, ${s.partyType},
-          ${s.partyType === "organization" ? s.id : null},
-          ${s.partyType === "person" ? s.id : null},
-          ${s.reason}
+          ${mailingId}, ${m.chapterId}, ${data.templateId}, ${data.eventId ?? null},
+          ${subjectSnap}, ${bodySnap}, ${data.audienceSource}, ${recipients.length},
+          ${"sent"}, ${m.userId}, ${m.userId}, ${data.typedCount}
         )
       `;
-      if (s.reason === "no_door") {
-        await sql`
-          insert into tasks (id, chapter_id, title, due_on, status, organization_id, hat)
-          values (${nid()}, ${m.chapterId}, ${`Add science chair for ${s.name}`}, ${new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)}, ${"open"}, ${s.id}, ${"secretary"})
+      for (const s of skips) {
+        await tx`
+          insert into mailing_skips (id, mailing_id, party_type, organization_id, person_id, reason)
+          values (
+            ${nid()}, ${mailingId}, ${s.partyType},
+            ${s.partyType === "organization" ? s.id : null},
+            ${s.partyType === "person" ? s.id : null},
+            ${s.reason}
+          )
+        `;
+        if (s.reason === "no_door") {
+          await tx`
+            insert into tasks (id, chapter_id, title, due_on, status, organization_id, hat)
+            values (${nid()}, ${m.chapterId}, ${`Add science chair for ${s.name}`}, ${new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)}, ${"open"}, ${s.id}, ${"secretary"})
+          `;
+        }
+      }
+      for (const r of recipients) {
+        const touchId = nid();
+        await tx`
+          insert into touches (id, chapter_id, person_id, organization_id, kind, summary, event_id, mailing_id, author_id)
+          values (
+            ${touchId}, ${m.chapterId}, ${r.personId ?? null}, ${r.organizationId ?? null},
+            ${"email"}, ${subjectSnap}, ${data.eventId ?? null}, ${mailingId}, ${m.userId}
+          )
+        `;
+        await bumpTouch(tx, { personId: r.personId, orgId: r.organizationId });
+        await tx`
+          insert into mail_messages (id, mailing_id, recipient_kind, person_id, organization_id, address, status, sent_at, touch_id)
+          values (
+            ${nid()}, ${mailingId}, ${r.kind}, ${r.personId ?? null}, ${r.organizationId ?? null},
+            ${r.address}, ${"sent"}, now(), ${touchId}
+          )
         `;
       }
-    }
-    for (const r of recipients) {
-      const touchId = nid();
-      await sql`
-        insert into touches (id, chapter_id, person_id, organization_id, kind, summary, event_id, mailing_id, author_id)
-        values (
-          ${touchId}, ${m.chapterId}, ${r.personId ?? null}, ${r.organizationId ?? null},
-          ${"email"}, ${subjectSnap}, ${data.eventId ?? null}, ${mailingId}, ${m.userId}
-        )
-      `;
-      await bumpTouch(sql, { personId: r.personId, orgId: r.organizationId });
-      await sql`
-        insert into mail_messages (id, mailing_id, recipient_kind, person_id, organization_id, address, status, sent_at, touch_id)
-        values (
-          ${nid()}, ${mailingId}, ${r.kind}, ${r.personId ?? null}, ${r.organizationId ?? null},
-          ${r.address}, ${"sent"}, now(), ${touchId}
-        )
-      `;
-    }
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "mailing_sent",
-      entity: "mailing",
-      entityId: mailingId,
-      detail: { recipients: recipients.length, skipped: skips.length, eventId: data.eventId ?? null },
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "mailing_sent",
+        entity: "mailing",
+        entityId: mailingId,
+        detail: { recipients: recipients.length, skipped: skips.length, eventId: data.eventId ?? null },
+      });
+      let checklistPrompt = false;
+      if (t[0].key === "school_faculty_invite" && data.eventId) {
+        const open = await tx<{ id: string }>`
+          select id from tasks where event_id = ${data.eventId} and checklist_key = 'notify_schools' and status = 'open' and chapter_id = ${m.chapterId}
+        `;
+        checklistPrompt = Boolean(open[0]);
+      }
+      return { mailingId, sent: recipients.length, skipped: skips.length, checklistPrompt };
     });
-    let checklistPrompt = false;
-    if (t[0].key === "school_faculty_invite" && data.eventId) {
-      const open = await sql<{ id: string }>`
-        select id from tasks where event_id = ${data.eventId} and checklist_key = 'notify_schools' and status = 'open' and chapter_id = ${m.chapterId}
-      `;
-      checklistPrompt = Boolean(open[0]);
-    }
-    return { mailingId, sent: recipients.length, skipped: skips.length, checklistPrompt };
   });
 
 export const getMailing = createServerFn({ method: "GET" })
