@@ -22,7 +22,7 @@ This repository is meant to be **public**. Real members, passwords, and host sec
 
 ## Run locally
 
-Needs Node 22.12 or newer (Vite 8). Then:
+Needs Node 24 (see .nvmrc). Then:
 
 ```
 npm ci
