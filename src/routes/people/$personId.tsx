@@ -273,10 +273,18 @@ function PersonInner() {
             </form>
           )}
         </div>
-        <p className="mt-2 text-ink-soft">
-          {p.email ?? "No email"}
-          {phones ? ` · ${phones}` : " · No phone"}
-        </p>
+        {(canEdit || p.email || phones) && (
+          <p className="mt-2 text-ink-soft">
+            {canEdit ? (
+              <>
+                {p.email ?? "No email"}
+                {phones ? ` · ${phones}` : " · No phone"}
+              </>
+            ) : (
+              [p.email, phones].filter(Boolean).join(" · ")
+            )}
+          </p>
+        )}
         {address ? <p className="text-sm text-ink-soft">{address}</p> : null}
         {webHref ? (
           <p className="text-sm">
@@ -357,48 +365,52 @@ function PersonInner() {
         }}
       >
         <PersonNameFields value={name} onChange={setName} />
-        <Field label="Email">
-          <Input type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} autoComplete="email" />
-        </Field>
-        <div className="sm:col-span-2">
-          <OtherEmails personId={personId} canEdit={canMerge} onMadeMain={load} />
-        </div>
-        <Field label="Phone">
-          <Input value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} autoComplete="tel" />
-        </Field>
-        <Field label="Mobile">
-          <Input value={edit.mobile} onChange={(e) => setEdit({ ...edit, mobile: e.target.value })} autoComplete="tel" />
-        </Field>
-        <Field label="Street">
-          <Input value={edit.street} onChange={(e) => setEdit({ ...edit, street: e.target.value })} autoComplete="street-address" />
-        </Field>
-        <Field label="Apt / suite">
-          <Input value={edit.street2} onChange={(e) => setEdit({ ...edit, street2: e.target.value })} autoComplete="address-line2" />
-        </Field>
-        <Field label="City">
-          <Input value={edit.city} onChange={(e) => setEdit({ ...edit, city: e.target.value })} autoComplete="address-level2" />
-        </Field>
-        <Field label="State">
-          <ListSelect listKey="state" value={edit.state} onChange={(state) => setEdit({ ...edit, state })} />
-        </Field>
-        <Field label="Postal code">
-          <Input value={edit.postalCode} onChange={(e) => setEdit({ ...edit, postalCode: e.target.value })} autoComplete="postal-code" />
-        </Field>
-        <Field label="Country">
-          <ListSelect listKey="country" value={edit.country} onChange={(country) => setEdit({ ...edit, country })} allowEmpty={false} />
-        </Field>
-        <Field label="Website">
-          <Input value={edit.website} onChange={(e) => setEdit({ ...edit, website: e.target.value })} placeholder="https://" />
-        </Field>
-        <Field label="Dietary">
-          <Input value={edit.dietary} onChange={(e) => setEdit({ ...edit, dietary: e.target.value })} />
-        </Field>
-        <div className="sm:col-span-2">
-          <Field label="Notes">
-            <p className="mb-1 text-sm text-ink-soft">For future knowledge. No length limit.</p>
-            <Textarea value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} className="min-h-40" />
-          </Field>
-        </div>
+        {canEdit && (
+          <>
+            <Field label="Email">
+              <Input type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} autoComplete="email" />
+            </Field>
+            <div className="sm:col-span-2">
+              <OtherEmails personId={personId} canEdit={canMerge} onMadeMain={load} />
+            </div>
+            <Field label="Phone">
+              <Input value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} autoComplete="tel" />
+            </Field>
+            <Field label="Mobile">
+              <Input value={edit.mobile} onChange={(e) => setEdit({ ...edit, mobile: e.target.value })} autoComplete="tel" />
+            </Field>
+            <Field label="Street">
+              <Input value={edit.street} onChange={(e) => setEdit({ ...edit, street: e.target.value })} autoComplete="street-address" />
+            </Field>
+            <Field label="Apt / suite">
+              <Input value={edit.street2} onChange={(e) => setEdit({ ...edit, street2: e.target.value })} autoComplete="address-line2" />
+            </Field>
+            <Field label="City">
+              <Input value={edit.city} onChange={(e) => setEdit({ ...edit, city: e.target.value })} autoComplete="address-level2" />
+            </Field>
+            <Field label="State">
+              <ListSelect listKey="state" value={edit.state} onChange={(state) => setEdit({ ...edit, state })} />
+            </Field>
+            <Field label="Postal code">
+              <Input value={edit.postalCode} onChange={(e) => setEdit({ ...edit, postalCode: e.target.value })} autoComplete="postal-code" />
+            </Field>
+            <Field label="Country">
+              <ListSelect listKey="country" value={edit.country} onChange={(country) => setEdit({ ...edit, country })} allowEmpty={false} />
+            </Field>
+            <Field label="Website">
+              <Input value={edit.website} onChange={(e) => setEdit({ ...edit, website: e.target.value })} placeholder="https://" />
+            </Field>
+            <Field label="Dietary">
+              <Input value={edit.dietary} onChange={(e) => setEdit({ ...edit, dietary: e.target.value })} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Notes">
+                <p className="mb-1 text-sm text-ink-soft">For future knowledge. No length limit.</p>
+                <Textarea value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} className="min-h-40" />
+              </Field>
+            </div>
+          </>
+        )}
         <Button type="submit">Save person</Button>
       </form>
 
@@ -511,7 +523,7 @@ function PersonInner() {
               <span className="text-muted">
                 {new Date(t.happened_at).toLocaleDateString()} · {t.kind}
               </span>
-              <p>{t.summary}</p>
+              {t.summary ? <p>{t.summary}</p> : null}
             </li>
           ))}
         </ul>

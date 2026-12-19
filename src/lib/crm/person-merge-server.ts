@@ -7,6 +7,7 @@ import { todayIn } from "./dates";
 import { lowerEmail, nid } from "./ids";
 import { composedHonorific } from "./lists";
 import { assertEditor, loadMember } from "./member";
+import { assertPersonOpen } from "./person-open";
 import { composePersonName, postNominalsText } from "./names";
 import {
   MERGE_FIELDS,
@@ -601,6 +602,8 @@ export const mergePeople = createServerFn({ method: "POST" })
         order by id
         for update
       `;
+      await assertPersonOpen(tx, member.chapterId, data.keepId);
+      await assertPersonOpen(tx, member.chapterId, data.mergeId);
       const { keep, other } = await loadPair(tx, member.chapterId, data.keepId, data.mergeId);
       const today = todayIn(member.timezone);
       const { counts, affiliations } = await moveCounts(

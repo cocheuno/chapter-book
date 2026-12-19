@@ -5,6 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
 import { assertEditor, loadMember } from "./member";
+import { seesContactDetails } from "./viewer-rules";
 import { listedName } from "./names";
 import { parseSegmentFilter, segmentWhere } from "./segment-rules";
 
@@ -83,7 +84,7 @@ export const previewSegment = createServerFn({ method: "POST" })
       people: rows.map((row) => ({
         id: row.id,
         display_name: listedName(row) || row.display_name,
-        email: row.email,
+        email: seesContactDetails(member.role) ? row.email : null,
       })),
     };
   });

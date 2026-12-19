@@ -48,6 +48,8 @@ import { dbSource, ensureDbReady, getPglite, getSql } from "../db";
 import { brokerSignInEnabled } from "./broker-rules";
 import { emailAndPasswordEnabled } from "./email-password";
 import { isHosted, trustedOriginsFor } from "./hosted-rules";
+import { purgeStaleSignInRows } from "./sign-in-purge";
+import { shouldPurgeStaleSignIns } from "./sign-in-purge-rules";
 import { markResetsUsed, storeResetToken } from "./reset-store.server";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { GROK_PROVIDERS } from "./providers";
@@ -190,11 +192,30 @@ const grokOAuthPlugin = brokerEnabled
     })
   : null;
 
+/** At most one stale-row purge per hour on this process. */
+let lastSignInPurgeAt = 0;
+
+async function purgeStaleSignInsIfDue(): Promise<void> {
+  const now = Date.now();
+  if (!shouldPurgeStaleSignIns(lastSignInPurgeAt, now)) return;
+  lastSignInPurgeAt = now;
+  try {
+    const sql = await getSql();
+    await purgeStaleSignInRows(sql);
+  } catch {
+    console.warn("Could not remove stale sign-in rows.");
+  }
+}
+
 /**
  * Close open sign-up. A request to `/sign-up/email` needs a live invite token
  * for that email, unless the book is empty (the founder path).
+ * A hosted `/sign-in/email` may also drop stale sign-in rows. That never changes this check.
  */
 const inviteOnlySignUp = createAuthMiddleware(async (ctx) => {
+  if (ctx.path === "/sign-in/email" && hosted) {
+    await purgeStaleSignInsIfDue();
+  }
   if (ctx.path !== "/sign-up/email") return;
   const rawEmail =
     ctx.body && typeof ctx.body === "object" && "email" in ctx.body ? ctx.body.email : "";

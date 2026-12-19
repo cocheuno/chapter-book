@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertEditor, loadMember } from "./member";
+import { seesContactDetails } from "./viewer-rules";
 import { assigneeChoices } from "./task-assign-rules";
 
 /** Enabled operators in this chapter. Any role may look. */
@@ -17,7 +18,10 @@ export const listAssignees = createServerFn({ method: "GET" })
       join "user" u on u.id = m.user_id
       where m.chapter_id = ${member.chapterId} and m.disabled_at is null
     `;
-    return assigneeChoices(rows.map((row) => ({ userId: row.user_id, name: row.name, email: row.email })));
+    const seeContact = seesContactDetails(member.role);
+    return assigneeChoices(
+      rows.map((row) => ({ userId: row.user_id, name: row.name, email: seeContact ? row.email : null })),
+    );
   });
 
 /** Editors assign an open task to an enabled member of this chapter, or clear it. No audit row. */
