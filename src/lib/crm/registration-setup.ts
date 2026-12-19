@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql } from "@/lib/db";
+import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { publicCopyHtml } from "./announcement-html";
 import { recordAudit } from "./audit";
@@ -308,69 +308,71 @@ export const savePart = createServerFn({ method: "POST" })
     const starts = whenOrNull(data.startsAt);
     const ends = whenOrNull(data.endsAt);
     const capacity = capacityOrNull(data.capacity);
-    if (data.partId) {
-      const beforeRows = await sql<{
-        title: string;
-        starts_at: Date | string | null;
-        ends_at: Date | string | null;
-        capacity: number | null;
-        is_meal: boolean;
-        sort_order: number;
-      }>`
-        select title, starts_at, ends_at, capacity, is_meal, sort_order
-        from event_parts
-        where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-      `;
-      const saved = await sql<{ id: string }>`
-        update event_parts set
-          title = ${title},
-          starts_at = ${starts},
-          ends_at = ${ends},
-          capacity = ${capacity},
-          is_meal = ${data.isMeal},
-          sort_order = ${data.sortOrder}
-        where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-        returning id
-      `;
-      if (!saved[0]) throw new Error("Part not found");
-      const before = beforeRows[0];
-      if (
-        before &&
-        changedFields(
-          {
-            title: before.title,
-            starts_at: iso(before.starts_at),
-            ends_at: iso(before.ends_at),
-            capacity: before.capacity,
-            is_meal: before.is_meal,
-            sort_order: before.sort_order,
-          },
-          {
-            title,
-            starts_at: iso(starts),
-            ends_at: iso(ends),
-            capacity,
-            is_meal: data.isMeal,
-            sort_order: data.sortOrder,
-          },
-          ["title", "starts_at", "ends_at", "capacity", "is_meal", "sort_order"],
-        ).length
-      ) {
-        await auditSetup(sql, member, data.eventId, { what: "part", name: title });
+    return withTransaction(async (tx) => {
+      if (data.partId) {
+        const beforeRows = await tx<{
+          title: string;
+          starts_at: Date | string | null;
+          ends_at: Date | string | null;
+          capacity: number | null;
+          is_meal: boolean;
+          sort_order: number;
+        }>`
+          select title, starts_at, ends_at, capacity, is_meal, sort_order
+          from event_parts
+          where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+        `;
+        const saved = await tx<{ id: string }>`
+          update event_parts set
+            title = ${title},
+            starts_at = ${starts},
+            ends_at = ${ends},
+            capacity = ${capacity},
+            is_meal = ${data.isMeal},
+            sort_order = ${data.sortOrder}
+          where id = ${data.partId} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+          returning id
+        `;
+        if (!saved[0]) throw new Error("Part not found");
+        const before = beforeRows[0];
+        if (
+          before &&
+          changedFields(
+            {
+              title: before.title,
+              starts_at: iso(before.starts_at),
+              ends_at: iso(before.ends_at),
+              capacity: before.capacity,
+              is_meal: before.is_meal,
+              sort_order: before.sort_order,
+            },
+            {
+              title,
+              starts_at: iso(starts),
+              ends_at: iso(ends),
+              capacity,
+              is_meal: data.isMeal,
+              sort_order: data.sortOrder,
+            },
+            ["title", "starts_at", "ends_at", "capacity", "is_meal", "sort_order"],
+          ).length
+        ) {
+          await auditSetup(tx, member, data.eventId, { what: "part", name: title });
+        }
+        return { id: saved[0].id };
       }
-      return { id: saved[0].id };
-    }
-    const id = nid();
-    await sql`
-      insert into event_parts (
-        id, chapter_id, event_id, title, starts_at, ends_at, capacity, is_meal, sort_order
-      ) values (
-        ${id}, ${member.chapterId}, ${data.eventId}, ${title}, ${starts}, ${ends},
-        ${capacity}, ${data.isMeal}, ${data.sortOrder}
-      )
-    `;
-    await auditSetup(sql, member, data.eventId, { what: "part", name: title });
-    return { id };
+      const id = nid();
+      await tx`
+        insert into event_parts (
+          id, chapter_id, event_id, title, starts_at, ends_at, capacity, is_meal, sort_order
+        ) values (
+          ${id}, ${member.chapterId}, ${data.eventId}, ${title}, ${starts}, ${ends},
+          ${capacity}, ${data.isMeal}, ${data.sortOrder}
+        )
+      `;
+      await auditSetup(tx, member, data.eventId, { what: "part", name: title });
+      return { id };
+    });
   });
 
 export const removePart = createServerFn({ method: "POST" })
@@ -456,206 +458,208 @@ export const saveTicketType = createServerFn({ method: "POST" })
     const description = blankToNull(data.description);
     const salesStart = whenOrNull(data.salesStart);
     const salesEnd = whenOrNull(data.salesEnd);
-    const partIds = await partsOfEvent(sql, member.chapterId, data.eventId, data.partIds);
-    const paymentLink = ticketPaymentLink(cents, data.paymentLink);
-    const affiliationPrompt = blankToNull(data.affiliationPrompt);
-    const personRole = storedPersonRole(data.personRole);
     const isAdmin = member.role === "admin";
     const confirmMatches = parsePriceCents(data.confirmPrice ?? "") === cents;
-    let id = data.ticketTypeId;
-    let replaceParts = true;
-    let changed = true;
-    let priceAudit: {
-      from: { price_cents: number; payment_link: string | null };
-      to: { price_cents: number; payment_link: string | null };
-    } | null = null;
-    if (id) {
-      const current = await sql<{
-        kind: string;
-        name: string;
-        description: string | null;
-        price_cents: number;
-        for_minors: boolean;
-        needs_code: boolean;
-        sales_start: Date | string | null;
-        sales_end: Date | string | null;
-        active: boolean;
-        sort_order: number;
-        payment_link: string | null;
-        affiliation_prompt: string | null;
-        person_role: string | null;
-      }>`
-        select kind, name, description, price_cents, for_minors, needs_code,
-               sales_start, sales_end, active, sort_order, payment_link,
-               affiliation_prompt, person_role
-        from ticket_types
-        where id = ${id} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-      `;
-      const issued = await sql<{ attendee_id: string }>`
-        select ai.attendee_id
-        from attendee_items ai
-        join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${member.chapterId}
-        where ai.ticket_type_id = ${id}
-        limit 1
-      `;
-      const currentParts = await sql<{ part_id: string }>`
-        select l.part_id
-        from ticket_type_parts l
-        join event_parts p on p.id = l.part_id and p.chapter_id = ${member.chapterId} and p.event_id = ${data.eventId}
-        where l.ticket_type_id = ${id}
-      `;
-      const sameParts = ticketPartsUnchanged(
-        currentParts.map((part) => part.part_id),
-        partIds,
-      );
-      if (issued[0] && !sameParts) {
-        throw new Error("Tickets were already issued, so its parts can't change. Add a new ticket instead.");
-      }
-      const stored = current[0];
-      const storedLink = (stored?.payment_link ?? "").trim() || null;
-      const linkChanged = storedLink !== paymentLink;
-      const priceChanged = stored != null && Number(stored.price_cents) !== cents;
-      const alreadyIssued = Boolean(issued[0]);
-      const pendingHolds =
-        alreadyIssued && priceChanged ? await pendingHoldsForTicket(sql, member.chapterId, data.eventId, id) : 0;
-      const refusal = priceChangeCheck({
-        issued: alreadyIssued,
-        pendingHolds,
-        isAdmin,
-        linkChanged,
-        priceChanged,
-        confirmMatches,
-      });
-      if (refusal) throw new Error(refusal);
-      if (alreadyIssued && stored && (priceChanged || linkChanged)) {
-        priceAudit = {
-          from: { price_cents: Number(stored.price_cents), payment_link: stored.payment_link },
-          to: { price_cents: cents, payment_link: paymentLink },
-        };
-      }
-      replaceParts = !sameParts;
-      const saved = await sql<{ id: string }>`
-        update ticket_types set
-          kind = ${data.kind},
-          name = ${name},
-          description = ${description},
-          price_cents = ${cents},
-          for_minors = ${data.forMinors},
-          needs_code = ${data.needsCode},
-          sales_start = ${salesStart},
-          sales_end = ${salesEnd},
-          active = ${data.active},
-          sort_order = ${data.sortOrder},
-          payment_link = ${paymentLink},
-          affiliation_prompt = ${affiliationPrompt},
-          person_role = ${personRole}
-        where id = ${id} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
-        returning id
-      `;
-      if (!saved[0]) throw new Error("Ticket not found");
-      if (priceAudit) {
-        await recordAudit(sql, {
-          chapterId: member.chapterId,
-          actor: member.userId,
-          action: "ticket_price_changed",
-          entity: "event",
-          entityId: data.eventId,
-          detail: { name, from: priceAudit.from, to: priceAudit.to },
+    return withTransaction(async (tx) => {
+      const partIds = await partsOfEvent(tx, member.chapterId, data.eventId, data.partIds);
+      const paymentLink = ticketPaymentLink(cents, data.paymentLink);
+      const affiliationPrompt = blankToNull(data.affiliationPrompt);
+      const personRole = storedPersonRole(data.personRole);
+      let id = data.ticketTypeId;
+      let replaceParts = true;
+      let changed = true;
+      let priceAudit: {
+        from: { price_cents: number; payment_link: string | null };
+        to: { price_cents: number; payment_link: string | null };
+      } | null = null;
+      if (id) {
+        const current = await tx<{
+          kind: string;
+          name: string;
+          description: string | null;
+          price_cents: number;
+          for_minors: boolean;
+          needs_code: boolean;
+          sales_start: Date | string | null;
+          sales_end: Date | string | null;
+          active: boolean;
+          sort_order: number;
+          payment_link: string | null;
+          affiliation_prompt: string | null;
+          person_role: string | null;
+        }>`
+          select kind, name, description, price_cents, for_minors, needs_code,
+                 sales_start, sales_end, active, sort_order, payment_link,
+                 affiliation_prompt, person_role
+          from ticket_types
+          where id = ${id} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+        `;
+        const issued = await tx<{ attendee_id: string }>`
+          select ai.attendee_id
+          from attendee_items ai
+          join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${member.chapterId}
+          where ai.ticket_type_id = ${id}
+          limit 1
+        `;
+        const currentParts = await tx<{ part_id: string }>`
+          select l.part_id
+          from ticket_type_parts l
+          join event_parts p on p.id = l.part_id and p.chapter_id = ${member.chapterId} and p.event_id = ${data.eventId}
+          where l.ticket_type_id = ${id}
+        `;
+        const sameParts = ticketPartsUnchanged(
+          currentParts.map((part) => part.part_id),
+          partIds,
+        );
+        if (issued[0] && !sameParts) {
+          throw new Error("Tickets were already issued, so its parts can't change. Add a new ticket instead.");
+        }
+        const stored = current[0];
+        const storedLink = (stored?.payment_link ?? "").trim() || null;
+        const linkChanged = storedLink !== paymentLink;
+        const priceChanged = stored != null && Number(stored.price_cents) !== cents;
+        const alreadyIssued = Boolean(issued[0]);
+        const pendingHolds =
+          alreadyIssued && priceChanged ? await pendingHoldsForTicket(tx, member.chapterId, data.eventId, id) : 0;
+        const refusal = priceChangeCheck({
+          issued: alreadyIssued,
+          pendingHolds,
+          isAdmin,
+          linkChanged,
+          priceChanged,
+          confirmMatches,
         });
-      }
-      const row = current[0];
-      const columnChanges = row
-        ? changedFields(
-            {
-              kind: row.kind,
-              name: row.name,
-              description: row.description,
-              price_cents: row.price_cents,
-              for_minors: row.for_minors,
-              needs_code: row.needs_code,
-              sales_start: iso(row.sales_start),
-              sales_end: iso(row.sales_end),
-              active: row.active,
-              sort_order: row.sort_order,
-              payment_link: row.payment_link,
-              affiliation_prompt: row.affiliation_prompt,
-              person_role: row.person_role,
-            },
-            {
-              kind: data.kind,
-              name,
-              description,
-              price_cents: cents,
-              for_minors: data.forMinors,
-              needs_code: data.needsCode,
-              sales_start: iso(salesStart),
-              sales_end: iso(salesEnd),
-              active: data.active,
-              sort_order: data.sortOrder,
-              payment_link: paymentLink,
-              affiliation_prompt: affiliationPrompt,
-              person_role: personRole,
-            },
-            [
-              "kind",
-              "name",
-              "description",
-              "price_cents",
-              "for_minors",
-              "needs_code",
-              "sales_start",
-              "sales_end",
-              "active",
-              "sort_order",
-              "payment_link",
-              "affiliation_prompt",
-              "person_role",
-            ],
+        if (refusal) throw new Error(refusal);
+        if (alreadyIssued && stored && (priceChanged || linkChanged)) {
+          priceAudit = {
+            from: { price_cents: Number(stored.price_cents), payment_link: stored.payment_link },
+            to: { price_cents: cents, payment_link: paymentLink },
+          };
+        }
+        replaceParts = !sameParts;
+        const saved = await tx<{ id: string }>`
+          update ticket_types set
+            kind = ${data.kind},
+            name = ${name},
+            description = ${description},
+            price_cents = ${cents},
+            for_minors = ${data.forMinors},
+            needs_code = ${data.needsCode},
+            sales_start = ${salesStart},
+            sales_end = ${salesEnd},
+            active = ${data.active},
+            sort_order = ${data.sortOrder},
+            payment_link = ${paymentLink},
+            affiliation_prompt = ${affiliationPrompt},
+            person_role = ${personRole}
+          where id = ${id} and event_id = ${data.eventId} and chapter_id = ${member.chapterId}
+          returning id
+        `;
+        if (!saved[0]) throw new Error("Ticket not found");
+        if (priceAudit) {
+          await recordAudit(tx, {
+            chapterId: member.chapterId,
+            actor: member.userId,
+            action: "ticket_price_changed",
+            entity: "event",
+            entityId: data.eventId,
+            detail: { name, from: priceAudit.from, to: priceAudit.to },
+          });
+        }
+        const row = current[0];
+        const columnChanges = row
+          ? changedFields(
+              {
+                kind: row.kind,
+                name: row.name,
+                description: row.description,
+                price_cents: row.price_cents,
+                for_minors: row.for_minors,
+                needs_code: row.needs_code,
+                sales_start: iso(row.sales_start),
+                sales_end: iso(row.sales_end),
+                active: row.active,
+                sort_order: row.sort_order,
+                payment_link: row.payment_link,
+                affiliation_prompt: row.affiliation_prompt,
+                person_role: row.person_role,
+              },
+              {
+                kind: data.kind,
+                name,
+                description,
+                price_cents: cents,
+                for_minors: data.forMinors,
+                needs_code: data.needsCode,
+                sales_start: iso(salesStart),
+                sales_end: iso(salesEnd),
+                active: data.active,
+                sort_order: data.sortOrder,
+                payment_link: paymentLink,
+                affiliation_prompt: affiliationPrompt,
+                person_role: personRole,
+              },
+              [
+                "kind",
+                "name",
+                "description",
+                "price_cents",
+                "for_minors",
+                "needs_code",
+                "sales_start",
+                "sales_end",
+                "active",
+                "sort_order",
+                "payment_link",
+                "affiliation_prompt",
+                "person_role",
+              ],
+            )
+          : [];
+        changed = columnChanges.length > 0 || !sameParts;
+      } else {
+        const refusal = priceChangeCheck({
+          issued: false,
+          pendingHolds: 0,
+          isAdmin,
+          linkChanged: paymentLink != null,
+          priceChanged: false,
+          confirmMatches,
+        });
+        if (refusal) throw new Error(refusal);
+        id = nid();
+        await tx`
+          insert into ticket_types (
+            id, chapter_id, event_id, kind, name, description, price_cents,
+            for_minors, needs_code, sales_start, sales_end, active, sort_order, payment_link,
+            affiliation_prompt, person_role
+          ) values (
+            ${id}, ${member.chapterId}, ${data.eventId}, ${data.kind}, ${name}, ${description}, ${cents},
+            ${data.forMinors}, ${data.needsCode}, ${salesStart}, ${salesEnd}, ${data.active}, ${data.sortOrder},
+            ${paymentLink}, ${affiliationPrompt}, ${personRole}
           )
-        : [];
-      changed = columnChanges.length > 0 || !sameParts;
-    } else {
-      const refusal = priceChangeCheck({
-        issued: false,
-        pendingHolds: 0,
-        isAdmin,
-        linkChanged: paymentLink != null,
-        priceChanged: false,
-        confirmMatches,
-      });
-      if (refusal) throw new Error(refusal);
-      id = nid();
-      await sql`
-        insert into ticket_types (
-          id, chapter_id, event_id, kind, name, description, price_cents,
-          for_minors, needs_code, sales_start, sales_end, active, sort_order, payment_link,
-          affiliation_prompt, person_role
-        ) values (
-          ${id}, ${member.chapterId}, ${data.eventId}, ${data.kind}, ${name}, ${description}, ${cents},
-          ${data.forMinors}, ${data.needsCode}, ${salesStart}, ${salesEnd}, ${data.active}, ${data.sortOrder},
-          ${paymentLink}, ${affiliationPrompt}, ${personRole}
-        )
-      `;
-    }
-    if (replaceParts) {
-      await sql`delete from ticket_type_parts where ticket_type_id = ${id}`;
-      for (const partId of partIds) {
-        await sql`
-          insert into ticket_type_parts (ticket_type_id, part_id) values (${id}, ${partId})
         `;
       }
-    }
-    if (changed) {
-      await auditSetup(sql, member, data.eventId, {
-        what: "ticket",
-        name,
-        price_cents: cents,
-        stripePayment: paymentLink,
-        affiliationPrompt,
-        personRole,
-      });
-    }
-    return { id };
+      if (replaceParts) {
+        await tx`delete from ticket_type_parts where ticket_type_id = ${id}`;
+        for (const partId of partIds) {
+          await tx`
+            insert into ticket_type_parts (ticket_type_id, part_id) values (${id}, ${partId})
+          `;
+        }
+      }
+      if (changed) {
+        await auditSetup(tx, member, data.eventId, {
+          what: "ticket",
+          name,
+          price_cents: cents,
+          stripePayment: paymentLink,
+          affiliationPrompt,
+          personRole,
+        });
+      }
+      return { id };
+    });
   });
 
 export const removeTicketType = createServerFn({ method: "POST" })

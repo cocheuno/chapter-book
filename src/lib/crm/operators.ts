@@ -166,56 +166,57 @@ export const acceptInvite = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const token = data.trim();
     if (!token) throw new Error("That invite link is not valid.");
-    const sql = await getSql();
-    const users = await sql<{ email: string | null }>`
-      select email from "user" where id = ${context.userId}
-    `;
-    const email = normalizeOperatorEmail(users[0]?.email ?? "");
-    const rows = await sql<{
-      id: string;
-      chapter_id: string;
-      email: string;
-      role: OperatorRole;
-      expires_at: string | Date;
-      accepted_at: string | Date | null;
-    }>`
-      select id, chapter_id, email, role, expires_at, accepted_at
-      from operator_invites
-      where token_hash = ${hashInviteToken(token)}
-    `;
-    const invite = rows[0];
-    if (!invite) throw new Error("That invite link is not valid.");
-    if (invite.accepted_at) throw new Error("That invite was already used.");
-    if (new Date(invite.expires_at).getTime() <= Date.now()) {
-      throw new Error("That invite has expired.");
-    }
-    if (!email || normalizeOperatorEmail(invite.email) !== email) {
-      throw new Error("This invite is for a different email.");
-    }
-    const claimed = await sql<{ id: string }>`
-      update operator_invites set accepted_at = now()
-      where id = ${invite.id} and accepted_at is null
-      returning id
-    `;
-    if (!claimed[0]) throw new Error("That invite was already used.");
-    const already = await sql<{ user_id: string }>`
-      select user_id from chapter_members where user_id = ${context.userId}
-    `;
-    if (!already[0]) {
-      await sql`
-        insert into chapter_members (user_id, chapter_id, role)
-        values (${context.userId}, ${invite.chapter_id}, ${invite.role})
+    return withTransaction(async (tx) => {
+      const users = await tx<{ email: string | null }>`
+        select email from "user" where id = ${context.userId}
       `;
-    }
-    await recordAudit(sql, {
-      chapterId: invite.chapter_id,
-      actor: context.userId,
-      action: "invite_accepted",
-      entity: "operator",
-      entityId: context.userId,
-      detail: { email: invite.email, role: invite.role },
+      const email = normalizeOperatorEmail(users[0]?.email ?? "");
+      const rows = await tx<{
+        id: string;
+        chapter_id: string;
+        email: string;
+        role: OperatorRole;
+        expires_at: string | Date;
+        accepted_at: string | Date | null;
+      }>`
+        select id, chapter_id, email, role, expires_at, accepted_at
+        from operator_invites
+        where token_hash = ${hashInviteToken(token)}
+      `;
+      const invite = rows[0];
+      if (!invite) throw new Error("That invite link is not valid.");
+      if (invite.accepted_at) throw new Error("That invite was already used.");
+      if (new Date(invite.expires_at).getTime() <= Date.now()) {
+        throw new Error("That invite has expired.");
+      }
+      if (!email || normalizeOperatorEmail(invite.email) !== email) {
+        throw new Error("This invite is for a different email.");
+      }
+      const claimed = await tx<{ id: string }>`
+        update operator_invites set accepted_at = now()
+        where id = ${invite.id} and accepted_at is null
+        returning id
+      `;
+      if (!claimed[0]) throw new Error("That invite was already used.");
+      const already = await tx<{ user_id: string }>`
+        select user_id from chapter_members where user_id = ${context.userId}
+      `;
+      if (!already[0]) {
+        await tx`
+          insert into chapter_members (user_id, chapter_id, role)
+          values (${context.userId}, ${invite.chapter_id}, ${invite.role})
+        `;
+      }
+      await recordAudit(tx, {
+        chapterId: invite.chapter_id,
+        actor: context.userId,
+        action: "invite_accepted",
+        entity: "operator",
+        entityId: context.userId,
+        detail: { email: invite.email, role: invite.role },
+      });
+      return { ok: true as const };
     });
-    return { ok: true as const };
   });
 
 /** Delete a sign-in that never joined the book, so the address can be invited again. */
@@ -304,43 +305,44 @@ export const inviteOperator = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
     const email = normalizeOperatorEmail(data.email);
-    const existing = await sql<{ user_id: string; disabled_at: string | null }>`
-      select m.user_id, m.disabled_at
-      from chapter_members m
-      join "user" u on u.id = m.user_id
-      where m.chapter_id = ${m.chapterId} and lower(u.email) = ${email}
-    `;
-    if (existing[0] && !existing[0].disabled_at) {
-      throw new Error("That person is already an operator. Change their role instead.");
-    }
-    if (existing[0]?.disabled_at) {
-      throw new Error("That operator is disabled. Restore them instead of inviting again.");
-    }
-    await sql`
-      delete from operator_invites
-      where chapter_id = ${m.chapterId} and email = ${email} and accepted_at is null
-    `;
-    const token = newInviteToken();
-    const expires = new Date(Date.now() + INVITE_DAYS * 86400000).toISOString();
-    const inviteId = nid();
-    await sql`
-      insert into operator_invites (id, chapter_id, email, role, token_hash, created_by, expires_at)
-      values (
-        ${inviteId}, ${m.chapterId}, ${email}, ${data.role}, ${hashInviteToken(token)},
-        ${m.userId}, ${expires}
-      )
-    `;
-    await recordAudit(sql, {
-      chapterId: m.chapterId,
-      actor: m.userId,
-      action: "operator_invited",
-      entity: "operator",
-      entityId: inviteId,
-      detail: { email, role: data.role },
+    return withTransaction(async (tx) => {
+      const existing = await tx<{ user_id: string; disabled_at: string | null }>`
+        select m.user_id, m.disabled_at
+        from chapter_members m
+        join "user" u on u.id = m.user_id
+        where m.chapter_id = ${m.chapterId} and lower(u.email) = ${email}
+      `;
+      if (existing[0] && !existing[0].disabled_at) {
+        throw new Error("That person is already an operator. Change their role instead.");
+      }
+      if (existing[0]?.disabled_at) {
+        throw new Error("That operator is disabled. Restore them instead of inviting again.");
+      }
+      await tx`
+        delete from operator_invites
+        where chapter_id = ${m.chapterId} and email = ${email} and accepted_at is null
+      `;
+      const token = newInviteToken();
+      const expires = new Date(Date.now() + INVITE_DAYS * 86400000).toISOString();
+      const inviteId = nid();
+      await tx`
+        insert into operator_invites (id, chapter_id, email, role, token_hash, created_by, expires_at)
+        values (
+          ${inviteId}, ${m.chapterId}, ${email}, ${data.role}, ${hashInviteToken(token)},
+          ${m.userId}, ${expires}
+        )
+      `;
+      await recordAudit(tx, {
+        chapterId: m.chapterId,
+        actor: m.userId,
+        action: "operator_invited",
+        entity: "operator",
+        entityId: inviteId,
+        detail: { email, role: data.role },
+      });
+      return { token, email, role: data.role, expiresAt: expires };
     });
-    return { token, email, role: data.role, expiresAt: expires };
   });
 
 export const revokeInvite = createServerFn({ method: "POST" })
@@ -411,51 +413,52 @@ export const setOperatorDisabled = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertAdmin(m.role);
-    const sql = await getSql();
-    const rows = await sql<{ role: OperatorRole; disabled_at: string | null; email: string | null }>`
-      select m.role, m.disabled_at, u.email
-      from chapter_members m
-      left join "user" u on u.id = m.user_id
-      where m.user_id = ${data.userId} and m.chapter_id = ${m.chapterId}
-    `;
-    if (!rows[0]) throw new Error("Operator not found.");
-    const email = rows[0].email ?? "";
-    if (data.disabled) {
-      const blocked = disableBlockedReason({
-        targetUserId: data.userId,
-        actorUserId: m.userId,
-        targetRole: rows[0].role,
-        enabledAdminCount: await enabledAdminCount(sql, m.chapterId),
-        alreadyDisabled: Boolean(rows[0].disabled_at),
-      });
-      if (blocked) throw new Error(blocked);
-      await sql`
-        update chapter_members set disabled_at = now()
-        where user_id = ${data.userId} and chapter_id = ${m.chapterId}
+    return withTransaction(async (tx) => {
+      const rows = await tx<{ role: OperatorRole; disabled_at: string | null; email: string | null }>`
+        select m.role, m.disabled_at, u.email
+        from chapter_members m
+        left join "user" u on u.id = m.user_id
+        where m.user_id = ${data.userId} and m.chapter_id = ${m.chapterId}
       `;
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "operator_disabled",
-        entity: "operator",
-        entityId: data.userId,
-        detail: { email },
-      });
-    } else if (rows[0].disabled_at) {
-      await sql`
-        update chapter_members set disabled_at = null
-        where user_id = ${data.userId} and chapter_id = ${m.chapterId}
-      `;
-      await recordAudit(sql, {
-        chapterId: m.chapterId,
-        actor: m.userId,
-        action: "operator_restored",
-        entity: "operator",
-        entityId: data.userId,
-        detail: { email },
-      });
-    }
-    return { ok: true };
+      if (!rows[0]) throw new Error("Operator not found.");
+      const email = rows[0].email ?? "";
+      if (data.disabled) {
+        const blocked = disableBlockedReason({
+          targetUserId: data.userId,
+          actorUserId: m.userId,
+          targetRole: rows[0].role,
+          enabledAdminCount: await enabledAdminCount(tx, m.chapterId),
+          alreadyDisabled: Boolean(rows[0].disabled_at),
+        });
+        if (blocked) throw new Error(blocked);
+        await tx`
+          update chapter_members set disabled_at = now()
+          where user_id = ${data.userId} and chapter_id = ${m.chapterId}
+        `;
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "operator_disabled",
+          entity: "operator",
+          entityId: data.userId,
+          detail: { email },
+        });
+      } else if (rows[0].disabled_at) {
+        await tx`
+          update chapter_members set disabled_at = null
+          where user_id = ${data.userId} and chapter_id = ${m.chapterId}
+        `;
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "operator_restored",
+          entity: "operator",
+          entityId: data.userId,
+          detail: { email },
+        });
+      }
+      return { ok: true };
+    });
   });
 
 /** Admin-only. Ends the target's sessions. Does not record the setup key or backup codes. */
