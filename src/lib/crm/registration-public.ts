@@ -13,7 +13,7 @@ import {
   throttleCount,
 } from "./registration-gate";
 import { calendarHref } from "./calendar-file";
-import { todayIn } from "./dates";
+import { eventWhenText, todayIn } from "./dates";
 import { lowerEmail, nid } from "./ids";
 import { loadMember } from "./member";
 import { composePersonName, splitWalkupName } from "./names";
@@ -21,6 +21,7 @@ import { findPersonByEmail } from "./person-emails";
 import { hashInviteToken, ipKey, newInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { guardianConsentErrors, type GuardianConsentInput } from "@/lib/payments/consent-rules";
+import { confirmationSubject, confirmationText } from "@/lib/payments/confirmation-text";
 import { paidRegistrationError, payLinkVisible, payUrl, paymentLinkError } from "@/lib/payments/payment-link-rules";
 import {
   blankDetails,
@@ -49,7 +50,9 @@ import {
   countsAsFailure,
   duplicateAttendees,
   duplicateRegistrationMessage,
+  holdDeadline,
   holdLapsed,
+  holdUntilLabel,
   purchaserRefuses,
   successRefuses,
   matchAttendee,
@@ -683,32 +686,6 @@ async function addTask(
   `;
 }
 
-function confirmationText(input: {
-  purchaserName: string;
-  eventTitle: string;
-  code: string;
-  names: string[];
-  whenLabel: string | null;
-  location: string | null;
-  pageUrl: string;
-  contactLine: string | null;
-}): string {
-  const lines = [
-    `Hello ${input.purchaserName},`,
-    "",
-    `You're registered for ${input.eventTitle}.`,
-    `Code: ${input.code}`,
-    "",
-    "Attendees:",
-    ...input.names,
-  ];
-  const place = [input.whenLabel, input.location].filter((line): line is string => Boolean(line?.trim()));
-  if (place.length) lines.push("", ...place);
-  lines.push("", `Your registration page: ${input.pageUrl}`);
-  if (input.contactLine?.trim()) lines.push("", input.contactLine.trim());
-  return lines.join("\n");
-}
-
 /** Public register page. Null until an editor turns registration on. */
 export const getRegisterPage = createServerFn({ method: "GET" })
   .validator((slug: string) => z.string().min(1).max(200).parse(slug))
@@ -1146,6 +1123,41 @@ export const createRegistration = createServerFn({ method: "POST" })
           BETTER_AUTH_URL: readEnv("BETTER_AUTH_URL"),
         });
         const pageUrl = origin ? `${origin}/r/${token}` : `/r/${token}`;
+        const pricedAdmission = catalog.tickets.find(
+          (ticket) =>
+            ticket.kind === "admission" &&
+            plan.lines.some((line) => line.ticketId === ticket.id && line.priceCents > 0),
+        );
+        const link = registrationStatus === "pending" ? (pricedAdmission?.payment_link ?? "").trim() : "";
+        const payLink = link ? payUrl(link, code, purchaserEmail) : "";
+        const hourRows = await tx<{ hold_hours: number | string | null }>`
+          select hold_hours from registration_pages
+          where event_id = ${event.eventId} and chapter_id = ${chapterId}
+        `;
+        const rawHours = hourRows[0]?.hold_hours;
+        const holdHours = rawHours == null || rawHours === "" ? null : Number(rawHours);
+        const createdRows = await tx<{ created_at: Date | string }>`
+          select created_at from registrations
+          where id = ${registrationId} and chapter_id = ${chapterId}
+        `;
+        const eventZone = (event.timezone ?? "").trim() || (event.chapterTimezone ?? "").trim();
+        const chapterZone = (event.chapterTimezone ?? "").trim() || eventZone;
+        const whenText = eventWhenText({
+          whenLabel: event.whenLabel,
+          startsOn: event.startsOn,
+          startsAt: event.startsAt,
+          timeZone: eventZone,
+        });
+        const deadline =
+          registrationStatus === "pending" ? holdDeadline(createdRows[0]?.created_at ?? null, holdHours) : null;
+        let holdLabel: string | null = null;
+        if (deadline) {
+          try {
+            holdLabel = holdUntilLabel(deadline, chapterZone);
+          } catch {
+            holdLabel = null;
+          }
+        }
         await tx`
           insert into mail_outbox (
             id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
@@ -1153,16 +1165,20 @@ export const createRegistration = createServerFn({ method: "POST" })
           ) values (
             ${nid()}, ${chapterId}, ${"transactional"}, ${"registration_confirmation"},
             ${purchaserEmail}, ${purchaserName}, ${purchaser.id}, ${registrationId},
-            ${`You're registered: ${event.title}`},
+            ${confirmationSubject(registrationStatus, event.title)},
             ${confirmationText({
               purchaserName,
               eventTitle: event.title,
               code,
               names: attendeeNames,
-              whenLabel: event.whenLabel,
+              whenLabel: whenText,
               location: event.location,
               pageUrl,
               contactLine: event.contactLine,
+              status: registrationStatus,
+              totalCents: plan.totalCents,
+              payUrl: payLink || null,
+              holdUntil: holdLabel,
             })},
             ${"held"}
           )
@@ -1180,18 +1196,14 @@ export const createRegistration = createServerFn({ method: "POST" })
             eventId: event.eventId,
           },
         });
-        const pricedAdmission = catalog.tickets.find(
-          (ticket) =>
-            ticket.kind === "admission" &&
-            plan.lines.some((line) => line.ticketId === ticket.id && line.priceCents > 0),
-        );
-        const link = registrationStatus === "pending" ? (pricedAdmission?.payment_link ?? "").trim() : "";
         return {
           manageUrl: `/r/${token}`,
           code,
           status: registrationStatus,
           totalCents: plan.totalCents,
-          ...(link ? { payUrl: payUrl(link, code, purchaserEmail) } : {}),
+          ...(payLink ? { payUrl: payLink } : {}),
+          ...(holdLabel ? { holdUntilLabel: holdLabel } : {}),
+          ...(whenText ? { whenLabel: whenText } : {}),
         };
       });
       await recordThrottleHit(sql, `register-ok:${ipKey(ip)}`);
@@ -1293,13 +1305,16 @@ export const getManagePage = createServerFn({ method: "GET" })
       kind: string | null;
       slug: string | null;
       starts_on: string | null;
+      starts_at: Date | string | null;
+      timezone: string | null;
+      chapter_timezone: string | null;
       published: boolean | null;
       manage_message: string | null;
       contact_line: string | null;
       public_title: string | null;
     }>`
       select r.id, r.code, r.status, r.total_cents, r.purchaser_email, r.created_at, e.id as event_id,
-             e.title as event_title,
+             e.title as event_title, e.starts_at, e.timezone, c.timezone as chapter_timezone,
              i.when_label, i.location, i.kind, i.slug, i.starts_on, i.published,
              rp.manage_message, rp.hold_hours, c.contact_line, s.public_title
       from registrations r
@@ -1317,6 +1332,25 @@ export const getManagePage = createServerFn({ method: "GET" })
     const rawHours = row.hold_hours;
     const holdHours = rawHours == null || rawHours === "" ? null : Number(rawHours);
     const lapsed = row.status === "pending" && holdLapsed(row.created_at, new Date(), holdHours);
+    const eventZone = (row.timezone ?? "").trim() || (row.chapter_timezone ?? "").trim();
+    const whenText = eventWhenText({
+      whenLabel: row.when_label,
+      startsOn: row.starts_on,
+      startsAt: row.starts_at,
+      timeZone: eventZone,
+    });
+    let holdLabel: string | null = null;
+    if (row.status === "pending" && !lapsed) {
+      const deadline = holdDeadline(row.created_at, holdHours);
+      const chapterZone = (row.chapter_timezone ?? "").trim() || eventZone;
+      if (deadline && chapterZone) {
+        try {
+          holdLabel = holdUntilLabel(deadline, chapterZone);
+        } catch {
+          holdLabel = null;
+        }
+      }
+    }
     const showPay = payLinkVisible({ open, status: row.status, lapsed });
     const payLinks = showPay
       ? await sql<{ payment_link: string | null }>`
@@ -1367,7 +1401,8 @@ export const getManagePage = createServerFn({ method: "GET" })
     }
     return {
       eventTitle: row.event_title,
-      when_label: row.when_label,
+      when_label: whenText,
+      ...(holdLabel ? { holdUntilLabel: holdLabel } : {}),
       location: row.location,
       calendarHref: calendarHref({
         kind: row.kind ?? "",

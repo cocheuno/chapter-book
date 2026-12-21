@@ -20,6 +20,16 @@ In the book, open the event's Registrations and find that code. Press Mark paid.
 
 If the amount is not the registration total, the book asks you to confirm before it records the payment.
 
+## Recording a check or cash payment
+
+On the event's Registrations desk:
+
+1. Open the registration and press Mark paid.
+2. Under "How was it paid?", choose Check or Cash. Stripe stays the default for a card payment.
+3. For a check, enter the check number. For cash, enter who received the cash in "Who received it (required)". A cash entry needs the receiver's name. Then enter the amount and press Mark paid.
+
+One check may pay more than one registration. Enter that check number on each one. Leave the Stripe payment ID empty for a check or cash payment.
+
 ## Unpaid after the hold
 
 A paid registration holds its seats for the event's hold (72 hours unless the page says otherwise). Holds are released only when an editor presses "Release lapsed holds". The public form never releases them. Releasing frees the seats.

@@ -76,6 +76,32 @@ function dayParts(iso: string): DayParts {
   return { weekday: value("weekday"), month: value("month"), day: value("day"), year: value("year") };
 }
 
+/**
+ * The "when" line for a registration.
+ * Typed When wins. Otherwise the start date, otherwise the calendar date of the start clock.
+ */
+export function eventWhenText(input: {
+  whenLabel?: string | null;
+  startsOn?: string | null;
+  startsAt?: Date | string | null;
+  timeZone?: string | null;
+}): string | null {
+  const typed = input.whenLabel?.trim();
+  if (typed) return typed;
+  const fromDate = whenLabelFor(input.startsOn);
+  if (fromDate) return fromDate;
+  if (input.startsAt == null || input.startsAt === "") return null;
+  const at = input.startsAt instanceof Date ? input.startsAt : new Date(String(input.startsAt));
+  if (Number.isNaN(at.getTime())) return null;
+  const zone = input.timeZone?.trim();
+  if (!zone) return null;
+  try {
+    return whenLabelFor(todayIn(zone, at));
+  } catch {
+    return null;
+  }
+}
+
 /** "When" text from dates, or null. Needs starts_on; ends_on alone (Show until) gives null. */
 export function whenLabelFor(startsOn?: string | null, endsOn?: string | null): string | null {
   if (!startsOn) return null;
