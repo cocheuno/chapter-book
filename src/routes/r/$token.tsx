@@ -68,7 +68,6 @@ function ManageRegistration() {
           <p>This registration was not paid in time, so its place was released. Contact the chapter if you already paid.</p>
         ) : showThanks && page.payUrl ? (
           <div className="space-y-3">
-            {page.holdUntilLabel ? <p>Pay by {page.holdUntilLabel} to keep your place.</p> : null}
             <div role="status" className="rounded-xl border border-line bg-surface p-4">
               <p className="font-medium">Thank you. If you completed payment, Stripe has it.</p>
               <p>
