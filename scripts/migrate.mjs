@@ -18,8 +18,10 @@
  * After a successful run, a Preview database this check has already proved is
  * not production has its session and verification rows deleted, and its
  * two-step sign-in rows and sign-in limit rows deleted, with every user's
- * two-step sign-in turned off. The "no migrations — nothing to do" return
- * still does that. No other value of VERCEL_ENV deletes those rows.
+ * two-step sign-in turned off. Stored mail text is replaced and HTML bodies
+ * cleared. Password hashes stay so operators can sign in. The "no migrations —
+ * nothing to do" return still does that. No other value of VERCEL_ENV deletes
+ * those rows.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -59,9 +61,12 @@ async function clearPreviewSignIns(client) {
     const factors = await client.query('DELETE FROM "twoFactor"');
     const limits = await client.query('DELETE FROM "rateLimit"');
     const users = await client.query('UPDATE "user" SET "twoFactorEnabled" = false');
+    const mail = await client.query(
+      "UPDATE mail_outbox SET text_body = '[removed in preview copy]', html_body = NULL WHERE text_body <> '[removed in preview copy]' OR html_body IS NOT NULL",
+    );
     await client.query("COMMIT");
     console.log(
-      `[migrate] preview sign-in rows cleared: session ${sessions.rowCount ?? 0}, verification ${verifications.rowCount ?? 0}, twoFactor ${factors.rowCount ?? 0}, rateLimit ${limits.rowCount ?? 0}, twoFactorEnabled ${users.rowCount ?? 0}`,
+      `[migrate] preview sign-in rows cleared: session ${sessions.rowCount ?? 0}, verification ${verifications.rowCount ?? 0}, twoFactor ${factors.rowCount ?? 0}, rateLimit ${limits.rowCount ?? 0}, twoFactorEnabled ${users.rowCount ?? 0}, mail_outbox ${mail.rowCount ?? 0}`,
     );
   } catch (err) {
     try {

@@ -49,9 +49,17 @@ Leave each value blank on Production and Preview.
 
 ## After a suspected leak
 
-An admin opens Chapter and presses **Sign out everyone**. Everyone, including that admin, has to sign in again. A browser that is already signed in may keep working for up to 5 minutes. The activity log records `sessions_revoked` and the number of sessions removed.
+An admin opens Chapter and presses **Sign out everyone**. Everyone, including that admin, has to sign in again. A browser that is already signed in is refused on its next request, because every request checks the session in the database. The activity log records `sessions_revoked` and the number of sessions removed.
 
 Each Preview build clears the sign-in sessions in its own copy, so reviewers sign in again on every Preview. The same clear deletes every two-step sign-in row and every sign-in limit row, and sets two-step sign-in off for every user, because a Preview copy has its own `BETTER_AUTH_SECRET` and cannot read a setup key from another deployment. A production build never deletes those rows. The clear runs only after the preview database check has already shown the database is not production. A preview that skips migrations does not clear sessions. The "no migrations — nothing to do" path still clears them when that check allowed the database.
+
+## Sign-in protections
+
+Every request checks the session in the database. A signed cookie whose session row is gone is refused at once.
+
+Each address may try to sign in 5 times a minute. Ten wrong passwords in 15 minutes lock that account until those 15 minutes end. The same lock applies when the address is not an operator, so the answer does not say which emails can sign in. An admin's reset link clears the lock.
+
+A Preview copy has the stored text of mail removed. Password hashes stay, so operators can sign in there.
 
 ## If the only admin loses the phone and the backup codes
 

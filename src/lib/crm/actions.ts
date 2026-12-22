@@ -33,7 +33,7 @@ import { seatsLeft } from "@/lib/payments/pricing";
 import { holdLapsed } from "@/lib/payments/registration-rules";
 import { withAssignee, type AssigneeRow } from "./task-assign-rules";
 import { assertPersonOpen } from "./person-open";
-import { personForRole, seesContactDetails } from "./viewer-rules";
+import { organizationForRole, personForRole, seesContactDetails } from "./viewer-rules";
 
 type Row = Record<string, string | number | boolean | null>;
 
@@ -1039,7 +1039,7 @@ export const getOrganization = createServerFn({ method: "GET" })
         )
     `;
     return {
-      org: rows[0],
+      org: organizationForRole(m.role, rows[0]),
       contacts: contacts.map((c) => ({
         ...c,
         display_name: listedName(c),

@@ -28,6 +28,10 @@ export async function purgeStaleSignInRows(sql: Sql): Promise<{
     where "expiresAt" < now() - interval '1 day'
     returning "id"
   `;
+  await sql`
+    delete from public_throttle
+    where key like 'signin-fail:%' and window_start < now() - interval '1 day'
+  `;
   return {
     rateLimit: rateLimit.length,
     session: session.length,

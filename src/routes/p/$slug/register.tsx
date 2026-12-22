@@ -3,6 +3,7 @@ import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { themeFrameStyle } from "@/lib/crm/page-theme";
+import { publicErrorText } from "@/lib/crm/public-error";
 import { createRegistration, getRegisterPage, getRegisterPreview } from "@/lib/crm/registration-public";
 import { guardianConsentErrors } from "@/lib/payments/consent-rules";
 import {
@@ -880,7 +881,7 @@ function RegisterPage() {
         ...(result.whenLabel ? { whenLabel: result.whenLabel } : {}),
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration could not be completed. Please try again.");
+      setError(publicErrorText(err, "Registration could not be completed. Please try again."));
       if (page.turnstileSiteKey) {
         setTurnstileToken("");
         const widgetId = widgetIdRef.current;

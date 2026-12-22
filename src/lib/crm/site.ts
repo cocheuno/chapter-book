@@ -803,7 +803,7 @@ export async function readCalendarEvent(slug: string) {
 
 /** Public detail page. No sign-in. */
 export const getPublicPage = createServerFn({ method: "POST" })
-  .validator((slug: string) => slug.trim())
+  .validator((slug: unknown) => (typeof slug === "string" ? slug.trim().slice(0, 200) : ""))
   .handler(async ({ data: slug }) => {
     if (!slug) return null;
     const sql = await getSql();

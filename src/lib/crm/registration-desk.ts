@@ -1705,7 +1705,18 @@ export const getConsentDetail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
     const sql = await getSql();
-    return readConsentDetail(sql, member.chapterId, data.eventId, data.attendeeId);
+    const detail = await readConsentDetail(sql, member.chapterId, data.eventId, data.attendeeId);
+    if (detail) {
+      await recordAudit(sql, {
+        chapterId: member.chapterId,
+        actor: member.userId,
+        action: "consent_detail_viewed",
+        entity: "registration_attendee",
+        entityId: data.attendeeId,
+        detail: { eventId: data.eventId },
+      });
+    }
+    return detail;
   });
 
 export const purgeConsentDetails = createServerFn({ method: "POST" })
