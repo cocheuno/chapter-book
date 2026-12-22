@@ -12,7 +12,8 @@
 
 - A new message is `queued` when mail is on and `held` when it is off. It is sent right after the registration is saved, so a mail failure never loses a registration.
 - Each message is claimed in one statement, so two runs cannot send it twice. A retry uses the same idempotency key.
-- A failed message is tried up to five times, waiting longer each time. A bad key, an unverified domain, or a reached quota stops the run and uses up no attempts.
+- If the service never answered, the message may have been delivered. It is retried only while the service still knows the same key (23 hours, and only if the text, sender and reply address are unchanged). After that it is listed under "Needs a look" and an editor decides.
+- A failed message is tried up to five times, waiting longer each time. A key that is refused, an unverified domain, or a reached quota stops the run and uses up no attempts.
 - Waiting mail goes out with the next new message, from "Send waiting email now" on the Mail desk, and once a day from `/api/mail/drain`. The schedule is in `vite.config.ts`. The host's free plan allows one run a day.
 - Just before sending, the message is checked against its registration. One that is no longer true (paid since, cancelled, refunded, past its deadline, or after the event) is not sent.
 

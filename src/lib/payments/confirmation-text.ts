@@ -15,6 +15,9 @@ export type ConfirmationCopy = {
   holdUntil: string | null;
 };
 
+export const ALREADY_PAID_LINE =
+  "If you have already paid, please do not pay again. We will email you once your payment is recorded.";
+
 function placeLines(whenLabel: string | null, location: string | null): string[] {
   return [whenLabel, location].filter((line): line is string => Boolean(line?.trim()));
 }
@@ -34,6 +37,8 @@ export function confirmationText(input: ConfirmationCopy): string {
     );
     if (input.payUrl?.trim()) lines.push(`Pay online: ${input.payUrl.trim()}`);
     if (input.holdUntil?.trim()) lines.push(`Pay by ${input.holdUntil.trim()} to keep your place.`);
+    // This can arrive late, and an online payment shows here only once staff record it.
+    lines.push("", ALREADY_PAID_LINE);
   } else {
     lines.push(
       `You're registered for ${input.eventTitle}.`,

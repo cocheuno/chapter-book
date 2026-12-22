@@ -137,26 +137,44 @@ export function MailOutbox() {
 
       {problems.length > 0 ? (
         <div>
-          <h3 className="mb-2 font-medium">Not delivered ({problems.length})</h3>
+          <h3 className="mb-2 font-medium">Needs a look ({problems.length})</h3>
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {problems.map((message) => (
               <li key={message.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
                 <MessageRow message={message} />
-                {on && !message.stale ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        await retryMail({ data: message.id });
-                        await sendAll();
-                      })
-                    }
-                  >
-                    Try again
-                  </Button>
-                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {on && !message.stale ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        const twice = "This message may have been delivered. Send it again? The person could get it twice.";
+                        if (message.unsure && !window.confirm(twice)) return;
+                        void run(async () => {
+                          await retryMail({ data: message.id });
+                          await sendAll();
+                        });
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  ) : null}
+                  {message.status === "failed" ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await discardMail({ data: { ids: [message.id] } });
+                        })
+                      }
+                    >
+                      Dismiss
+                    </Button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>

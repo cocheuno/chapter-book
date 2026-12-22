@@ -5,6 +5,7 @@ import {
   fromHeader,
   mailAddress,
   mailSwitch,
+  mightSendTwice,
   retryMinutes,
   staleMailReason,
   type MailFacts,
@@ -91,6 +92,21 @@ describe("staleMailReason", () => {
 describe("retryMinutes", () => {
   it("waits longer each time and stops after five attempts", () => {
     assert.deepEqual([1, 2, 3, 4, 5].map(retryMinutes), [5, 30, 120, 720, null]);
+  });
+});
+
+describe("mightSendTwice", () => {
+  const now = new Date("2027-01-10T12:00:00Z");
+
+  it("allows a first send, and a retry with the same recent key", () => {
+    assert.equal(mightSendTwice({ key: null, at: null }, "k1", now), false);
+    assert.equal(mightSendTwice({ key: "k1", at: "2027-01-10T00:00:00Z" }, "k1", now), false);
+  });
+
+  it("stops a retry whose key changed or has expired", () => {
+    assert.equal(mightSendTwice({ key: "k1", at: "2027-01-10T11:59:00Z" }, "k2", now), true);
+    assert.equal(mightSendTwice({ key: "k1", at: "2027-01-09T12:30:00Z" }, "k1", now), true);
+    assert.equal(mightSendTwice({ key: "k1", at: null }, "k1", now), true);
   });
 });
 

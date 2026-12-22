@@ -62,6 +62,8 @@ describe("confirmationText", () => {
       "Pay online: https://buy.stripe.com/example",
       "Pay by Thursday, March 4, 2027 at 12:00 PM CST to keep your place.",
       "",
+      "If you have already paid, please do not pay again. We will email you once your payment is recorded.",
+      "",
       "Friday, April 16, 2027",
       "Madison",
       "",

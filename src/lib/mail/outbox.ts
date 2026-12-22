@@ -1,6 +1,15 @@
 import { recordAudit } from "@/lib/crm/audit";
 import { getSql, withTransaction } from "@/lib/db";
-import { fromHeader, mailAddress, mailSwitch, retryMinutes, staleMailReason, type MailSwitch } from "./mail-rules";
+import {
+  MAY_BE_DELIVERED,
+  fromHeader,
+  mailAddress,
+  mailSwitch,
+  mightSendTwice,
+  retryMinutes,
+  staleMailReason,
+  type MailSwitch,
+} from "./mail-rules";
 import { sendWithResend, type SendResult } from "./resend";
 import type { MailEvent } from "./webhook-rules";
 
@@ -28,6 +37,8 @@ type Claimed = {
   text_body: string;
   attempts: number;
   provider_message_id: string | null;
+  send_key: string | null;
+  send_key_at: Date | string | null;
 };
 
 type Context = {
@@ -59,6 +70,10 @@ function idempotencyKey(id: string, payload: unknown): string {
  * Each row is claimed in one statement, so two runs cannot take the same one.
  * `send_after` is the lease while a row is being sent: if the process dies,
  * the row can be claimed again ten minutes later.
+ *
+ * `send_key` is saved before each send and cleared when the service answers.
+ * A row that still has one may have been delivered, so it is retried only while
+ * the service would recognize the same key. After that an editor decides.
  */
 export async function drainOutbox(input: {
   limit: number;
@@ -93,7 +108,7 @@ export async function drainOutbox(input: {
         for update skip locked
       )
       returning id, chapter_id, template_key, to_address, registration_id, subject, text_body, attempts,
-        provider_message_id
+        provider_message_id, send_key, send_key_at
     `;
     const row = claimed[0];
     if (!row) break;
@@ -142,6 +157,21 @@ export async function drainOutbox(input: {
       };
       // An earlier message id means an operator asked for a fresh send, which needs a new key.
       const key = idempotencyKey(row.id, [message, row.provider_message_id]);
+      if (mightSendTwice({ key: row.send_key, at: row.send_key_at }, key, new Date())) {
+        await sql`
+          update mail_outbox set status = 'failed', send_after = null, last_error = ${MAY_BE_DELIVERED}
+          where id = ${row.id} and status = 'sending'
+        `;
+        result.failed += 1;
+        continue;
+      }
+      const ready = await sql<{ id: string }>`
+        update mail_outbox set send_key = ${key}, send_key_at = coalesce(send_key_at, now())
+        where id = ${row.id} and status = 'sending'
+        returning id
+      `;
+      // Cancelled or forgotten since it was claimed.
+      if (!ready[0]) continue;
       outcome = await sendWithResend(mail.apiKey, { ...message, idempotencyKey: key });
     }
 
@@ -149,12 +179,18 @@ export async function drainOutbox(input: {
       // Recorded even if the row was cancelled meanwhile, because the message did go out.
       await sql`
         update mail_outbox set
-          status = 'sent', sent_at = now(), send_after = null, last_error = null,
+          status = 'sent', sent_at = now(), send_after = null, last_error = null, send_key = null, send_key_at = null,
           provider_message_id = ${outcome.id}
         where id = ${row.id} and status in ('sending', 'cancelled')
       `;
       result.sent += 1;
       continue;
+    }
+
+    // This send was refused, so only an earlier one can still have been delivered.
+    const unsure = row.send_key !== null || (outcome.kind === "retry" && outcome.unsure);
+    if (!unsure) {
+      await sql`update mail_outbox set send_key = null, send_key_at = null where id = ${row.id}`;
     }
 
     if (outcome.kind === "setup" || outcome.kind === "paused") {
@@ -173,7 +209,8 @@ export async function drainOutbox(input: {
     const minutes = outcome.kind === "retry" ? retryMinutes(row.attempts) : null;
     if (minutes === null) {
       await sql`
-        update mail_outbox set status = 'failed', send_after = null, last_error = ${outcome.error}
+        update mail_outbox set status = 'failed', send_after = null,
+          last_error = ${unsure ? `${outcome.error} ${MAY_BE_DELIVERED}` : outcome.error}
         where id = ${row.id} and status = 'sending'
       `;
       result.failed += 1;

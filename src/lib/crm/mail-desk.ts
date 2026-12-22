@@ -35,12 +35,14 @@ type OutboxRow = {
   event_id: string | null;
   event_title: string | null;
   event_ends_at: string | null;
+  unsure: boolean;
 };
 
 /** Everything that has not gone out, or came back. `ids` null reads them all. */
 async function openMail(sql: Sql, chapterId: string, ids: string[] | null): Promise<OutboxRow[]> {
   return sql<OutboxRow>`
     select m.id, m.status, m.template_key, m.to_address, m.subject, m.last_error, m.created_at,
+      m.send_key is not null as unsure,
       m.registration_id, r.status as registration_status, r.created_at as registered_at, rp.hold_hours,
       e.id as event_id, e.title as event_title, coalesce(e.ends_at, e.starts_at) as event_ends_at
     from mail_outbox m
@@ -103,6 +105,7 @@ export const getMailDesk = createServerFn({ method: "GET" })
         eventId: row.event_id,
         eventTitle: row.event_title,
         stale: staleReason(row),
+        unsure: row.unsure,
       })),
     };
   });
@@ -179,7 +182,8 @@ export const retryMail = createServerFn({ method: "POST" })
       const stale = staleReason(row);
       if (stale) throw new Error(`Not sent. ${stale}`);
       const saved = await tx<{ id: string }>`
-        update mail_outbox set status = 'queued', attempts = 0, send_after = null, last_error = null
+        update mail_outbox set status = 'queued', attempts = 0, send_after = null, last_error = null,
+          send_key = null, send_key_at = null
         where id = ${id} and chapter_id = ${member.chapterId} and status in ('failed', 'bounced')
         returning id
       `;

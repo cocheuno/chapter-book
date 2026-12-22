@@ -90,6 +90,26 @@ export function retryMinutes(attempt: number): number | null {
   return RETRY_MINUTES[Math.max(0, attempt - 1)] ?? null;
 }
 
+/** The service forgets a key after 24 hours. Stop an hour before that. */
+const KEY_HOURS = 23;
+
+export const MAY_BE_DELIVERED = "It may have been delivered. Ask the person before sending it again.";
+
+/**
+ * True when an earlier send never got an answer and a new one could deliver a second copy:
+ * the key has changed, or is too old for the mail service to recognize.
+ */
+export function mightSendTwice(
+  earlier: { key: string | null; at: Date | string | null },
+  key: string,
+  now: Date,
+): boolean {
+  if (!earlier.key) return false;
+  if (earlier.key !== key || earlier.at == null) return true;
+  const at = new Date(earlier.at).getTime();
+  return !Number.isFinite(at) || now.getTime() - at > KEY_HOURS * 60 * 60 * 1000;
+}
+
 const TEMPLATE_LABELS: Record<string, string> = {
   registration_confirmation: "Registration confirmation",
   registration_paid: "Payment received",

@@ -21,6 +21,17 @@ describe("readSendResponse", () => {
     assert.equal(readSendResponse(401, null, null).kind, "setup");
   });
 
+  it("treats a bad key as setup under 400 too, but not every 400", () => {
+    const bad = readSendResponse(400, { name: "validation_error", message: "API key is invalid" }, null);
+    assert.deepEqual(bad, { kind: "setup", error: "API key is invalid" });
+    assert.equal(readSendResponse(400, { name: "validation_error", message: "Invalid `to` field." }, null).kind, "failed");
+  });
+
+  it("marks an answer that never came as unsure", () => {
+    const outage = readSendResponse(503, null, null);
+    assert.equal(outage.kind === "retry" && outage.unsure, true);
+  });
+
   it("pauses at a limit", () => {
     assert.deepEqual(readSendResponse(429, { name: "daily_quota_exceeded", message: "Quota." }, null), {
       kind: "paused",
@@ -34,6 +45,11 @@ describe("readSendResponse", () => {
   it("retries an outage and gives up on a refused message", () => {
     assert.equal(readSendResponse(503, null, null).kind, "retry");
     assert.equal(readSendResponse(409, { name: "concurrent_idempotent_requests" }, null).kind, "retry");
+    assert.deepEqual(readSendResponse(409, { name: "resource_locked", message: "Locked." }, null), {
+      kind: "retry",
+      error: "Locked.",
+      unsure: false,
+    });
     assert.equal(readSendResponse(422, { message: "Invalid to field." }, null).kind, "failed");
   });
 });
