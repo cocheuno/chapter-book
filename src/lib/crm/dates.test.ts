@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isPastItem, orderEvents, todayIn, whenLabelFor, withWhenText } from "./dates.ts";
+import { eventWhenText, isPastItem, orderEvents, todayIn, whenLabelFor, withWhenText } from "./dates.ts";
 
 describe("todayIn", () => {
   it("crosses Chicago midnight in standard time and daylight time", () => {
@@ -74,6 +74,43 @@ describe("whenLabelFor", () => {
     assert.equal(whenLabelFor("2026-12-31", "2027-01-01"), "Thursday, December 31, 2026 – Friday, January 1, 2027");
     assert.equal(whenLabelFor(null, "2026-11-21"), null);
     assert.equal(whenLabelFor(undefined, undefined), null);
+  });
+});
+
+describe("eventWhenText", () => {
+  it("uses the typed When, then the start date, then the start clock", () => {
+    assert.equal(
+      eventWhenText({
+        whenLabel: "Holy Thursday",
+        startsOn: "2027-04-16",
+        startsAt: "2027-04-17T04:30:00Z",
+        timeZone: "America/Chicago",
+      }),
+      "Holy Thursday",
+    );
+    assert.equal(
+      eventWhenText({
+        whenLabel: "  ",
+        startsOn: "2027-04-16",
+        startsAt: null,
+        timeZone: "America/Chicago",
+      }),
+      whenLabelFor("2027-04-16"),
+    );
+    assert.equal(
+      eventWhenText({
+        whenLabel: null,
+        startsOn: null,
+        startsAt: "2027-04-17T04:30:00Z",
+        timeZone: "America/Chicago",
+      }),
+      whenLabelFor("2027-04-16"),
+    );
+    assert.equal(
+      eventWhenText({ whenLabel: "", startsOn: null, startsAt: null, timeZone: "America/Chicago" }),
+      null,
+    );
+    assert.equal(eventWhenText({ whenLabel: null, startsOn: null, startsAt: "not-a-date", timeZone: "America/Chicago" }), null);
   });
 });
 

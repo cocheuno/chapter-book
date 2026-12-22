@@ -317,6 +317,33 @@ export function holdLapsed(
   return current - created > hours * 60 * 60 * 1000;
 }
 
+/** Created time plus the hold. A null hold means 72 hours. Null when the input cannot be read. */
+export function holdDeadline(
+  createdAt: Date | string | null | undefined,
+  holdHours: number | null | undefined,
+): Date | null {
+  if (createdAt == null || createdAt === "") return null;
+  const created = createdAt instanceof Date ? createdAt.getTime() : Date.parse(String(createdAt));
+  if (!Number.isFinite(created)) return null;
+  const hours = holdHours == null ? DEFAULT_HOLD_HOURS : holdHours;
+  if (!Number.isFinite(hours) || hours < 0) return null;
+  return new Date(created + hours * 60 * 60 * 1000);
+}
+
+/** The hold deadline as a person would read it in the chapter's time zone. */
+export function holdUntilLabel(deadline: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(deadline);
+}
+
 /** Guest status to write when a registration lets go of the seat. */
 export function restoredGuestStatus(priorStatus: string | null, createdParticipation: boolean): string {
   if (createdParticipation) return "declined";

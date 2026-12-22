@@ -10,7 +10,9 @@ import {
   countsAsFailure,
   duplicateAttendees,
   duplicateRegistrationMessage,
+  holdDeadline,
   holdLapsed,
+  holdUntilLabel,
   purchaserRefuses,
   successRefuses,
   paidAfterExpiryNote,
@@ -450,6 +452,26 @@ describe("holdLapsed", () => {
     assert.equal(holdLapsed("2026-10-13T09:00:00.000Z", now, 3), false);
     assert.equal(holdLapsed("not-a-date", now, 72), false);
     assert.equal(holdLapsed(null, now, null), false);
+  });
+});
+
+describe("holdDeadline", () => {
+  it("adds the hold, and a blank hold means 72 hours", () => {
+    const created = "2027-03-01T18:00:00Z";
+    const deadline = holdDeadline(created, 72);
+    assert.equal(deadline?.toISOString(), "2027-03-04T18:00:00.000Z");
+    assert.equal(holdDeadline(created, null)?.toISOString(), "2027-03-04T18:00:00.000Z");
+    assert.equal(holdDeadline(null, 72), null);
+    assert.equal(holdDeadline("not-a-date", 72), null);
+    assert.equal(holdDeadline(created, -1), null);
+  });
+
+  it("labels 72 hours after 2027-03-01 18:00 UTC as March 4 at noon in Chicago", () => {
+    const deadline = holdDeadline("2027-03-01T18:00:00Z", 72);
+    assert.ok(deadline);
+    const label = holdUntilLabel(deadline, "America/Chicago");
+    assert.equal(label.includes("March 4, 2027"), true);
+    assert.equal(label.includes("12:00 PM"), true);
   });
 });
 

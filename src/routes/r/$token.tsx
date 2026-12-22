@@ -84,6 +84,7 @@ function ManageRegistration() {
           </div>
         ) : pending && page.payUrl ? (
           <div className="space-y-3">
+            {page.holdUntilLabel ? <p>Pay by {page.holdUntilLabel} to keep your place.</p> : null}
             <a
               href={page.payUrl}
               onClick={() => rememberPayReturn(token)}
@@ -93,6 +94,8 @@ function ManageRegistration() {
             </a>
             <p>Your place is held, but registration is complete only when payment is received.</p>
           </div>
+        ) : pending && page.holdUntilLabel ? (
+          <p>Pay by {page.holdUntilLabel} to keep your place.</p>
         ) : null}
         <div className="space-y-1">
           <p className="text-lg">{page.eventTitle}</p>

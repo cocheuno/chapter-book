@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { csvRow } from "./csv";
-import { todayIn } from "./dates";
+import { eventWhenText, todayIn } from "./dates";
 import { recordAudit } from "./audit";
 import { issueConsentLink, readConsentDetail, recordPaperConsent } from "./consent";
 import { nid } from "./ids";
@@ -17,7 +17,14 @@ import {
   type ReviewField,
 } from "@/lib/payments/person-sync";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
-import { amountMismatch, parseStripePaymentId, paymentStateLabel, refundIdError } from "@/lib/payments/payment-link-rules";
+import { paymentReceivedSubject, paymentReceivedText } from "@/lib/payments/confirmation-text";
+import {
+  amountMismatch,
+  parseStripePaymentId,
+  paymentEntryError,
+  paymentStateLabel,
+  refundIdError,
+} from "@/lib/payments/payment-link-rules";
 import { parsePriceCents, seatsLeft } from "@/lib/payments/pricing";
 import { mealCounts, partReleases, seatDrift } from "@/lib/payments/registration-desk";
 import {
@@ -334,17 +341,33 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
       where event_id = ${eventId} and chapter_id = ${member.chapterId}
       order by sort_order, title
     `;
+    const pendingSeatRows = await sql<{ part_id: string; n: number }>`
+      select p.id as part_id, count(distinct a.id)::int as n
+      from registration_attendees a
+      join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
+      join attendee_items ai on ai.attendee_id = a.id
+      join ticket_type_parts tp on tp.ticket_type_id = ai.ticket_type_id
+      join event_parts p on p.id = tp.part_id and p.chapter_id = a.chapter_id and p.event_id = r.event_id
+      where a.chapter_id = ${member.chapterId}
+        and r.event_id = ${eventId}
+        and a.cancelled_at is null
+        and r.status = 'pending'
+      group by p.id
+    `;
+    const pendingSeats: Record<string, number> = {};
+    for (const row of pendingSeatRows) pendingSeats[row.part_id] = asNumber(row.n);
     const parts = partRows.map((part) => {
       const capacity = asNumberOrNull(part.capacity);
-      const held = asNumber(part.held);
-      const taken = asNumber(part.taken);
+      const storedHeld = asNumber(part.held);
+      const storedTaken = asNumber(part.taken);
+      const held = pendingSeats[part.id] ?? 0;
       return {
         id: part.id,
         title: part.title,
         capacity,
         held,
-        taken,
-        left: seatsLeft({ capacity, held, taken }),
+        taken: Math.max(0, storedTaken - held),
+        left: seatsLeft({ capacity, held: storedHeld, taken: storedTaken }),
         isMeal: Boolean(part.is_meal),
         sortOrder: asNumber(part.sort_order),
       };
@@ -442,6 +465,16 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
     const netPaid = new Map(
       paymentRows.map((row) => [row.registration_id, asNumber(row.charges) - asNumber(row.refunds)]),
     );
+    const chargeRows = await sql<{ registration_id: string; method: string; check_number: string | null }>`
+      select distinct on (p.registration_id) p.registration_id, p.method, p.check_number
+      from payments p
+      join registrations r on r.id = p.registration_id and r.chapter_id = p.chapter_id
+      where p.chapter_id = ${member.chapterId}
+        and r.event_id = ${eventId}
+        and p.kind = 'charge'
+      order by p.registration_id, p.happened_at desc, p.id desc
+    `;
+    const paidCharge = new Map(chargeRows.map((row) => [row.registration_id, row]));
 
     const attendeeRows = await sql<{
       id: string;
@@ -590,7 +623,10 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
       meals: mealCounts(
         mealRows.map((row) => ({ partId: row.part_id, partTitle: row.part_title, dietary: row.dietary })),
       ),
-      drift: seatDrift(parts, counted),
+      drift: seatDrift(
+        partRows.map((part) => ({ id: part.id, title: part.title, taken: asNumber(part.taken) })),
+        counted,
+      ),
       registrations: registrationRows.map((row) => {
         const attendees = (attendeesByRegistration.get(row.id) ?? []).map((attendee) =>
           attendeeView(member.role, attendee),
@@ -605,6 +641,8 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
           totalCents: asNumber(row.total_cents),
           netPaidCents: netPaid.get(row.id) ?? 0,
           confirmationStatus: confirmation.get(row.id) ?? null,
+          paidMethod: paidCharge.get(row.id)?.method ?? null,
+          paidCheckNumber: paidCharge.get(row.id)?.check_number ?? null,
           attendees,
         };
         if (member.role !== "admin" && member.role !== "editor") return shared;
@@ -810,7 +848,9 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
       eventId: z.string().min(1),
       registrationId: z.string().min(1),
       amount: z.string().max(40),
-      stripePaymentId: z.string().max(80),
+      method: z.enum(["stripe", "check", "cash"]).default("stripe"),
+      stripePaymentId: z.string().max(80).optional().default(""),
+      checkNumber: z.string().trim().max(40).optional(),
       note: z.string().trim().max(200).optional(),
       amountConfirmed: z.boolean().optional(),
     }).parse,
@@ -819,9 +859,18 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
     const member = await editor(context.userId);
     const amountCents = parsePriceCents(data.amount);
     if (amountCents == null) throw new Error("Enter a price like 25 or 25.50.");
-    const stripePayment = parseStripePaymentId(data.stripePaymentId);
-    if (!stripePayment) throw new Error("Enter the Stripe payment ID (it starts with pi_).");
+    const method = data.method;
+    const entryError = paymentEntryError({
+      method,
+      stripePaymentId: data.stripePaymentId,
+      checkNumber: data.checkNumber ?? "",
+      note: data.note ?? "",
+    });
+    if (entryError) throw new Error(entryError);
+    const stripePayment = method === "stripe" ? parseStripePaymentId(data.stripePaymentId) : null;
+    if (method === "stripe" && !stripePayment) throw new Error("Enter the Stripe payment ID (it starts with pi_).");
     const note = data.note?.trim() ? data.note.trim() : null;
+    const checkNumber = method === "check" ? (data.checkNumber ?? "").trim() : null;
     return withTransaction(async (tx) => {
       const event = await tx<{ id: string }>`
         select id from events where id = ${data.eventId} and chapter_id = ${member.chapterId} for update
@@ -838,8 +887,12 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
         total_cents: number | string;
         currency: string;
         event_id: string;
+        purchaser_name: string;
+        purchaser_email: string;
+        purchaser_person_id: string | null;
       }>`
-        select id, code, status, total_cents, currency, event_id
+        select id, code, status, total_cents, currency, event_id,
+          purchaser_name, purchaser_email, purchaser_person_id
         from registrations
         where id = ${data.registrationId} and chapter_id = ${member.chapterId}
       `;
@@ -852,16 +905,18 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
         const mismatch = amountMismatch(expectedCents, amountCents);
         if (mismatch) throw new Error(mismatch);
       }
-      const existing = await tx<{ code: string }>`
-        select r.code
-        from payments p
-        join registrations r on r.id = p.registration_id and r.chapter_id = p.chapter_id
-        where p.chapter_id = ${member.chapterId}
-          and (p.stripe_payment_intent_id = ${stripePayment.id} or p.stripe_charge_id = ${stripePayment.id})
-        limit 1
-      `;
-      if (existing[0]) {
-        throw new Error(`That Stripe payment is already recorded for registration ${existing[0].code}.`);
+      if (method === "stripe" && stripePayment) {
+        const existing = await tx<{ code: string }>`
+          select r.code
+          from payments p
+          join registrations r on r.id = p.registration_id and r.chapter_id = p.chapter_id
+          where p.chapter_id = ${member.chapterId}
+            and (p.stripe_payment_intent_id = ${stripePayment.id} or p.stripe_charge_id = ${stripePayment.id})
+          limit 1
+        `;
+        if (existing[0]) {
+          throw new Error(`That Stripe payment is already recorded for registration ${existing[0].code}.`);
+        }
       }
       const expired = current.status === "expired";
       const reopened = expired
@@ -876,17 +931,18 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
           await tx`
             insert into payments (
               id, chapter_id, registration_id, kind, method, amount_cents, currency, recorded_by, note,
-              stripe_payment_intent_id, stripe_charge_id
+              check_number, stripe_payment_intent_id, stripe_charge_id
             ) values (
-              ${nid()}, ${member.chapterId}, ${current.id}, ${"charge"}, ${"stripe"},
+              ${nid()}, ${member.chapterId}, ${current.id}, ${"charge"}, ${method},
               ${amountCents}, ${current.currency || "usd"}, ${member.userId}, ${note},
-              ${stripePayment.column === "stripe_payment_intent_id" ? stripePayment.id : null},
-              ${stripePayment.column === "stripe_charge_id" ? stripePayment.id : null}
+              ${checkNumber},
+              ${stripePayment?.column === "stripe_payment_intent_id" ? stripePayment.id : null},
+              ${stripePayment?.column === "stripe_charge_id" ? stripePayment.id : null}
             )
           `;
         });
       } catch (err) {
-        if (isUniqueViolation(err)) {
+        if (method === "stripe" && isUniqueViolation(err)) {
           throw new Error("That Stripe payment is already recorded for another registration.");
         }
         throw err;
@@ -905,6 +961,59 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
             returning id
           `;
       if (!saved[0]) throw new Error("This registration is not awaiting payment.");
+      const eventRows = await tx<{
+        title: string;
+        starts_at: Date | string | null;
+        timezone: string | null;
+        chapter_timezone: string | null;
+        contact_line: string | null;
+        when_label: string | null;
+        location: string | null;
+        starts_on: string | null;
+      }>`
+        select e.title, e.starts_at, e.timezone, c.timezone as chapter_timezone, c.contact_line,
+          i.when_label, i.location, i.starts_on
+        from events e
+        join chapters c on c.id = e.chapter_id
+        left join site_items i on i.id = e.public_item_id and i.chapter_id = e.chapter_id
+        where e.id = ${data.eventId} and e.chapter_id = ${member.chapterId}
+      `;
+      const eventRow = eventRows[0];
+      const attendeeRows = await tx<{ given_name: string; family_name: string }>`
+        select given_name, family_name
+        from registration_attendees
+        where registration_id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
+        order by given_name, family_name, id
+      `;
+      if (eventRow) {
+        const eventZone = (eventRow.timezone ?? "").trim() || (eventRow.chapter_timezone ?? "").trim();
+        await tx`
+          insert into mail_outbox (
+            id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
+            subject, text_body, status
+          ) values (
+            ${nid()}, ${member.chapterId}, ${"transactional"}, ${"registration_paid"},
+            ${current.purchaser_email}, ${current.purchaser_name}, ${current.purchaser_person_id}, ${current.id},
+            ${paymentReceivedSubject(eventRow.title)},
+            ${paymentReceivedText({
+              purchaserName: current.purchaser_name,
+              amountCents,
+              eventTitle: eventRow.title,
+              code: current.code,
+              names: attendeeRows.map((person) => `${person.given_name} ${person.family_name}`.trim()),
+              whenLabel: eventWhenText({
+                whenLabel: eventRow.when_label,
+                startsOn: eventRow.starts_on,
+                startsAt: eventRow.starts_at,
+                timeZone: eventZone,
+              }),
+              location: eventRow.location,
+              contactLine: eventRow.contact_line,
+            })},
+            ${"held"}
+          )
+        `;
+      }
       await recordAudit(tx, {
         chapterId: member.chapterId,
         actor: member.userId,
@@ -916,7 +1025,9 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
           eventId: data.eventId,
           expectedCents,
           amountCents,
-          stripePaymentId: stripePayment.id,
+          method,
+          ...(method === "check" && checkNumber ? { checkNumber } : {}),
+          ...(method === "stripe" && stripePayment ? { stripePaymentId: stripePayment.id } : {}),
           ...(expired ? { afterExpiry: true, overCapacity: reopened?.overCapacity === true } : {}),
         },
       });
@@ -962,13 +1073,15 @@ export const refundRegistration = createServerFn({ method: "POST" })
       eventId: z.string().min(1),
       registrationId: z.string().min(1),
       stripeRefundId: z.string().max(80).optional(),
+      checkNumber: z.string().trim().max(40).optional(),
+      note: z.string().trim().max(200).optional(),
     }).parse,
   )
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
     const refundId = (data.stripeRefundId ?? "").trim();
-    const refundError = refundIdError(refundId);
-    if (refundError) throw new Error(refundError);
+    const checkNumber = (data.checkNumber ?? "").trim() || null;
+    const refundNote = (data.note ?? "").trim() || null;
     return withTransaction(async (tx) => {
       const locked = await tx<{ id: string }>`
         select id from registrations where id = ${data.registrationId} and chapter_id = ${member.chapterId} for update
@@ -990,13 +1103,26 @@ export const refundRegistration = createServerFn({ method: "POST" })
       if (!current || current.event_id !== data.eventId) throw new Error("This registration is not paid.");
       if (current.status === "refunded") return { ok: true as const };
       if (current.status !== "paid") throw new Error("This registration is not paid.");
-      if (refundId) {
-        const recorded = await tx<{ id: string }>`
-          select id from payments
-          where chapter_id = ${member.chapterId} and stripe_refund_id = ${refundId}
-          limit 1
-        `;
-        if (recorded[0]) throw new Error("That Stripe refund is already recorded.");
+      const charges = await tx<{ method: string }>`
+        select method from payments
+        where registration_id = ${current.id} and chapter_id = ${member.chapterId} and kind = 'charge'
+        order by happened_at desc, id desc
+        limit 1
+      `;
+      const paidMethod = charges[0]?.method === "check" || charges[0]?.method === "cash" ? charges[0].method : "stripe";
+      if (paidMethod === "stripe") {
+        const refundError = refundIdError(refundId);
+        if (refundError) throw new Error(refundError);
+        if (refundId) {
+          const recorded = await tx<{ id: string }>`
+            select id from payments
+            where chapter_id = ${member.chapterId} and stripe_refund_id = ${refundId}
+            limit 1
+          `;
+          if (recorded[0]) throw new Error("That Stripe refund is already recorded.");
+        }
+      } else if (refundId) {
+        throw new Error("Leave the Stripe refund ID empty for a check or cash refund.");
       }
       const sums = await tx<{ charges: number | string; refunds: number | string }>`
         select
@@ -1006,14 +1132,27 @@ export const refundRegistration = createServerFn({ method: "POST" })
         where registration_id = ${current.id} and chapter_id = ${member.chapterId}
       `;
       const amountCents = Math.max(0, asNumber(sums[0]?.charges) - asNumber(sums[0]?.refunds));
-      await tx`
-        insert into payments (
-          id, chapter_id, registration_id, kind, method, amount_cents, currency, recorded_by, stripe_refund_id
-        ) values (
-          ${nid()}, ${member.chapterId}, ${current.id}, ${"refund"}, ${"stripe"},
-          ${amountCents}, ${current.currency || "usd"}, ${member.userId}, ${refundId || null}
-        )
-      `;
+      if (paidMethod === "stripe") {
+        await tx`
+          insert into payments (
+            id, chapter_id, registration_id, kind, method, amount_cents, currency, recorded_by, stripe_refund_id
+          ) values (
+            ${nid()}, ${member.chapterId}, ${current.id}, ${"refund"}, ${"stripe"},
+            ${amountCents}, ${current.currency || "usd"}, ${member.userId}, ${refundId || null}
+          )
+        `;
+      } else {
+        await tx`
+          insert into payments (
+            id, chapter_id, registration_id, kind, method, amount_cents, currency, recorded_by,
+            check_number, note, stripe_refund_id
+          ) values (
+            ${nid()}, ${member.chapterId}, ${current.id}, ${"refund"}, ${paidMethod},
+            ${amountCents}, ${current.currency || "usd"}, ${member.userId},
+            ${checkNumber}, ${refundNote}, ${null}
+          )
+        `;
+      }
       const saved = await tx<{ id: string }>`
         update registrations set status = 'refunded'
         where id = ${current.id} and chapter_id = ${member.chapterId} and status = 'paid'
@@ -1028,7 +1167,13 @@ export const refundRegistration = createServerFn({ method: "POST" })
         action: "registration_refunded",
         entity: "registration",
         entityId: current.id,
-        detail: { code: current.code, amountCents, eventId: data.eventId, stripeRefundId: refundId || null },
+        detail: {
+          code: current.code,
+          amountCents,
+          eventId: data.eventId,
+          stripeRefundId: refundId || null,
+          method: paidMethod,
+        },
       });
       return { ok: true as const };
     });
@@ -1234,7 +1379,7 @@ export const getConfirmationEmail = createServerFn({ method: "POST" })
       from mail_outbox
       where chapter_id = ${member.chapterId}
         and registration_id = ${registration.id}
-        and template_key = 'registration_confirmation'
+        and template_key in ('registration_confirmation', 'registration_paid')
       order by created_at desc, id desc
       limit 1
     `;

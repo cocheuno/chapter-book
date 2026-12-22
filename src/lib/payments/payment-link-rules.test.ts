@@ -8,6 +8,7 @@ import {
   amountMismatch,
   paidRegistrationError,
   parseStripePaymentId,
+  paymentEntryError,
   payLinkVisible,
   paymentLinkError,
   paymentStateLabel,
@@ -265,5 +266,60 @@ describe("payLinkVisible", () => {
     assert.equal(payLinkVisible({ open: true, status: "paid", lapsed: false }), false);
     assert.equal(payLinkVisible({ open: true, status: "pending", lapsed: true }), false);
     assert.equal(payLinkVisible({ open: true, status: "free", lapsed: false }), false);
+  });
+});
+
+describe("paymentEntryError", () => {
+  const stripe = "pi_abcdefghij";
+
+  it("requires a Stripe id for a card payment and a blank check number", () => {
+    assert.equal(paymentEntryError({ method: "stripe", stripePaymentId: stripe, checkNumber: "", note: "" }), null);
+    assert.equal(
+      paymentEntryError({ method: "stripe", stripePaymentId: "not-a-charge", checkNumber: "", note: "desk" }),
+      "Enter the Stripe payment ID (it starts with pi_).",
+    );
+    assert.equal(
+      paymentEntryError({ method: "stripe", stripePaymentId: stripe, checkNumber: "1042", note: "" }),
+      "Leave the check number empty for a Stripe payment.",
+    );
+  });
+
+  it("requires a check number and a blank Stripe id", () => {
+    assert.equal(paymentEntryError({ method: "check", stripePaymentId: "", checkNumber: "1042", note: "" }), null);
+    assert.equal(
+      paymentEntryError({ method: "check", stripePaymentId: "  ", checkNumber: " 1042 ", note: "" }),
+      null,
+    );
+    assert.equal(
+      paymentEntryError({ method: "check", stripePaymentId: "", checkNumber: " ", note: "" }),
+      "Enter the check number.",
+    );
+    assert.equal(
+      paymentEntryError({ method: "check", stripePaymentId: "", checkNumber: "x".repeat(41), note: "" }),
+      "Enter the check number.",
+    );
+    assert.equal(
+      paymentEntryError({ method: "check", stripePaymentId: stripe, checkNumber: "1042", note: "" }),
+      "Leave the Stripe payment ID empty for a check or cash payment.",
+    );
+  });
+
+  it("requires the name of who received cash, and no Stripe id or check number", () => {
+    assert.equal(
+      paymentEntryError({ method: "cash", stripePaymentId: "", checkNumber: "", note: "Alex Example" }),
+      null,
+    );
+    assert.equal(
+      paymentEntryError({ method: "cash", stripePaymentId: "", checkNumber: "", note: "  " }),
+      "Enter who received the cash.",
+    );
+    assert.equal(
+      paymentEntryError({ method: "cash", stripePaymentId: stripe, checkNumber: "", note: "Alex Example" }),
+      "Leave the Stripe payment ID empty for a check or cash payment.",
+    );
+    assert.equal(
+      paymentEntryError({ method: "cash", stripePaymentId: "", checkNumber: "1042", note: "Alex Example" }),
+      "Leave the check number empty for a cash payment.",
+    );
   });
 });

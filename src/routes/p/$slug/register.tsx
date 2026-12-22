@@ -186,6 +186,8 @@ type Confirmation = {
   status: string;
   totalCents: number;
   payUrl?: string;
+  holdUntilLabel?: string;
+  whenLabel?: string;
 };
 
 function GuardianFields({
@@ -874,6 +876,8 @@ function RegisterPage() {
         status: result.status,
         totalCents: result.totalCents,
         ...(result.payUrl ? { payUrl: result.payUrl } : {}),
+        ...(result.holdUntilLabel ? { holdUntilLabel: result.holdUntilLabel } : {}),
+        ...(result.whenLabel ? { whenLabel: result.whenLabel } : {}),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration could not be completed. Please try again.");
@@ -918,6 +922,10 @@ function RegisterPage() {
             </a>
           </p>
           <p>Keep this link: it is how you see your registration later.</p>
+          {confirmation.whenLabel ? <p className="text-sm text-muted">{confirmation.whenLabel}</p> : null}
+          {confirmation.status === "pending" && confirmation.holdUntilLabel ? (
+            <p>Pay by {confirmation.holdUntilLabel} to keep your place.</p>
+          ) : null}
           {confirmation.status === "pending" && confirmation.payUrl ? (
             <>
               <a

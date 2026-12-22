@@ -3,7 +3,7 @@ import { Crumbs } from "@/components/crumbs";
 import { Gated } from "@/components/gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/field";
 import {
   applyRegistrationChanges,
   cancelAttendee,
@@ -450,7 +450,9 @@ function RegistrationsInner() {
                     eventId,
                     registrationId: registration.id,
                     amount: fields.amount,
-                    stripePaymentId: fields.stripePaymentId,
+                    method: fields.method,
+                    ...(fields.method === "stripe" ? { stripePaymentId: fields.stripePaymentId } : {}),
+                    ...(fields.method === "check" ? { checkNumber: fields.checkNumber } : {}),
                     ...(fields.note.trim() ? { note: fields.note.trim() } : {}),
                   };
                   try {
@@ -473,15 +475,25 @@ function RegistrationsInner() {
                 }
               })();
             }}
-            onRefund={(stripeRefundId) => {
-              if (!window.confirm("Refunded in Stripe — cancel this registration?")) return;
+            onRefund={(fields) => {
+              const offline = registration.paidMethod === "check" || registration.paidMethod === "cash";
+              const question = offline
+                ? "Refunded by check or cash — cancel this registration?"
+                : "Refunded in Stripe — cancel this registration?";
+              if (!window.confirm(question)) return;
               void run(
                 () =>
                   refundRegistration({
                     data: {
                       eventId,
                       registrationId: registration.id,
-                      ...(stripeRefundId.trim() ? { stripeRefundId: stripeRefundId.trim() } : {}),
+                      ...(offline
+                        ? fields.checkNumber.trim()
+                          ? { checkNumber: fields.checkNumber.trim() }
+                          : {}
+                        : fields.stripeRefundId.trim()
+                          ? { stripeRefundId: fields.stripeRefundId.trim() }
+                          : {}),
                     },
                   }),
                 "Registration refunded",
@@ -627,8 +639,14 @@ function RegistrationCard({
   onCancelAttendee: (attendee: Attendee) => void;
   onCancelRegistration: () => void;
   onClearReview: () => void;
-  onMarkPaid: (fields: { amount: string; stripePaymentId: string; note: string }) => void;
-  onRefund: (stripeRefundId: string) => void;
+  onMarkPaid: (fields: {
+    amount: string;
+    method: "stripe" | "check" | "cash";
+    stripePaymentId: string;
+    checkNumber: string;
+    note: string;
+  }) => void;
+  onRefund: (fields: { stripeRefundId: string; checkNumber: string }) => void;
   onApplyChanges: (attendeeId: string) => void;
   onDismissChanges: (attendeeId: string) => void;
   onCopyEmail: () => void;
@@ -644,9 +662,14 @@ function RegistrationCard({
   const [detail, setDetail] = useState<ConsentDetail | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState(() => formatCents(registration.totalCents));
+  const [payMethod, setPayMethod] = useState<"stripe" | "check" | "cash">("stripe");
   const [stripePaymentId, setStripePaymentId] = useState("");
+  const [checkNumber, setCheckNumber] = useState("");
   const [receiptNote, setReceiptNote] = useState("");
   const [refundId, setRefundId] = useState("");
+  const [refundCheck, setRefundCheck] = useState("");
+  const offlinePaid = registration.paidMethod === "check" || registration.paidMethod === "cash";
+  const noteLabel = payMethod === "cash" ? "Who received it (required)" : "Note";
   const unpaid = registration.status === "free" || registration.status === "pending";
 
   return (
@@ -658,6 +681,14 @@ function RegistrationCard({
             <Badge tone={registration.holdLapsed ? "warn" : statusTone(registration.status)}>
               {registration.holdLapsed ? "Hold lapsed" : paymentStateLabel(registration.status)}
             </Badge>
+            {registration.status === "paid" && registration.paidMethod === "check" ? (
+              <span className="text-sm text-muted">
+                Paid by check{registration.paidCheckNumber ? ` ${registration.paidCheckNumber}` : ""}
+              </span>
+            ) : null}
+            {registration.status === "paid" && registration.paidMethod === "cash" ? (
+              <span className="text-sm text-muted">Paid in cash</span>
+            ) : null}
           </div>
           <p className="text-sm text-muted">{formatCents(registration.totalCents)}</p>
           {registration.status === "paid" && registration.netPaidCents !== registration.totalCents ? (
@@ -708,20 +739,45 @@ function RegistrationCard({
                     />
                   </label>
                   <label className="block text-sm text-ink-soft">
-                    Stripe payment ID
-                    <Input
-                      value={stripePaymentId}
-                      aria-label="Stripe payment ID"
-                      placeholder="pi_"
-                      onChange={(event) => setStripePaymentId(event.target.value)}
-                    />
+                    How was it paid?
+                    <Select
+                      value={payMethod}
+                      aria-label="How was it paid?"
+                      onChange={(event) => setPayMethod(event.target.value as "stripe" | "check" | "cash")}
+                    >
+                      <option value="stripe">Stripe</option>
+                      <option value="check">Check</option>
+                      <option value="cash">Cash</option>
+                    </Select>
                   </label>
+                  {payMethod === "stripe" ? (
+                    <label className="block text-sm text-ink-soft">
+                      Stripe payment ID
+                      <Input
+                        value={stripePaymentId}
+                        aria-label="Stripe payment ID"
+                        placeholder="pi_"
+                        onChange={(event) => setStripePaymentId(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
+                  {payMethod === "check" ? (
+                    <label className="block text-sm text-ink-soft">
+                      Check number
+                      <Input
+                        value={checkNumber}
+                        aria-label="Check number"
+                        maxLength={40}
+                        onChange={(event) => setCheckNumber(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
                   <label className="block text-sm text-ink-soft">
-                    Note
+                    {noteLabel}
                     <Input
                       value={receiptNote}
                       maxLength={200}
-                      aria-label="Note"
+                      aria-label={noteLabel}
                       onChange={(event) => setReceiptNote(event.target.value)}
                     />
                   </label>
@@ -730,7 +786,9 @@ function RegistrationCard({
                       type="button"
                       variant="secondary"
                       disabled={busy}
-                      onClick={() => onMarkPaid({ amount: payAmount, stripePaymentId, note: receiptNote })}
+                      onClick={() =>
+                        onMarkPaid({ amount: payAmount, method: payMethod, stripePaymentId, checkNumber, note: receiptNote })
+                      }
                     >
                       Mark paid
                     </Button>
@@ -746,20 +804,47 @@ function RegistrationCard({
               )
             ) : null}
             {registration.status === "paid" ? (
-              <div className="space-y-2">
-                <label className="block text-sm text-ink-soft">
-                  Stripe refund ID
-                  <Input
-                    value={refundId}
-                    aria-label="Stripe refund ID"
-                    placeholder="re_"
-                    onChange={(event) => setRefundId(event.target.value)}
-                  />
-                </label>
-                <Button type="button" variant="secondary" disabled={busy} onClick={() => onRefund(refundId)}>
-                  Refunded in Stripe — cancel
-                </Button>
-              </div>
+              offlinePaid ? (
+                <div className="space-y-2">
+                  <label className="block text-sm text-ink-soft">
+                    Refund check number
+                    <Input
+                      value={refundCheck}
+                      aria-label="Refund check number"
+                      maxLength={40}
+                      onChange={(event) => setRefundCheck(event.target.value)}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => onRefund({ stripeRefundId: "", checkNumber: refundCheck })}
+                  >
+                    Refunded by check or cash — cancel
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label className="block text-sm text-ink-soft">
+                    Stripe refund ID
+                    <Input
+                      value={refundId}
+                      aria-label="Stripe refund ID"
+                      placeholder="re_"
+                      onChange={(event) => setRefundId(event.target.value)}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => onRefund({ stripeRefundId: refundId, checkNumber: "" })}
+                  >
+                    Refunded in Stripe — cancel
+                  </Button>
+                </div>
+              )
             ) : null}
             <Button type="button" variant="ghost" disabled={busy} onClick={onCopyEmail}>
               Copy confirmation email

@@ -101,6 +101,38 @@ export function refundIdError(text: string): string | null {
   return "Enter the Stripe refund ID (it starts with re_).";
 }
 
+const STRIPE_ID_REQUIRED = "Enter the Stripe payment ID (it starts with pi_).";
+const STRIPE_ID_EMPTY = "Leave the Stripe payment ID empty for a check or cash payment.";
+const CHECK_REQUIRED = "Enter the check number.";
+
+export type PaymentEntry = {
+  method: "stripe" | "check" | "cash";
+  stripePaymentId: string;
+  checkNumber: string;
+  note: string;
+};
+
+/** Null when a desk payment has the fields its method needs and none it forbids. */
+export function paymentEntryError(input: PaymentEntry): string | null {
+  const stripeId = input.stripePaymentId.trim();
+  const checkNumber = input.checkNumber.trim();
+  const note = input.note.trim();
+  if (input.method === "stripe") {
+    if (checkNumber) return "Leave the check number empty for a Stripe payment.";
+    if (!parseStripePaymentId(stripeId)) return STRIPE_ID_REQUIRED;
+    return null;
+  }
+  if (input.method === "check") {
+    if (stripeId) return STRIPE_ID_EMPTY;
+    if (!checkNumber || checkNumber.length > 40) return CHECK_REQUIRED;
+    return null;
+  }
+  if (stripeId) return STRIPE_ID_EMPTY;
+  if (checkNumber) return "Leave the check number empty for a cash payment.";
+  if (!note) return "Enter who received the cash.";
+  return null;
+}
+
 /** Null when the typed amount is the registration total. */
 export function amountMismatch(totalCents: number, amountCents: number): string | null {
   if (totalCents === amountCents) return null;
