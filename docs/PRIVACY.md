@@ -26,7 +26,7 @@ Rules:
 1. Do not create `.env`, `.env.local`, or paste keys into `docs/` or issues.
 2. Do not put connection strings in screenshots or chat logs that you later commit.
 3. Rotate a secret if it ever lands in git. Treat history as public forever.
-4. Mail in this version records a send in the book; it does not store an SMTP password in source.
+4. The mail service's key and signing secret live only in the host's variables, for Production.
 
 `.gitignore` already excludes `.env*`, keys, dumps, and builder internals.
 
@@ -52,6 +52,10 @@ An admin runs these from the desk. Nothing else rewrites these rows.
 **Forget** removes the person's name, contact details, notes and dietary needs, other emails, tags, relationships, roles and offices, and their registration details: form answers, emergency contacts, grade, school, the consent link, and their name in confirmation emails (replaced with "Removed person"). Where they signed a consent as a guardian, their name and contact details are removed. The consent row stays, with the consent date, method, consent text, and photo release. Purchaser source fields and payment notes are cleared. Their attendance stays in event counts as "Removed person". Activity-log entries of people merged into this person are blanked. A forgotten person cannot be edited afterwards.
 
 **After-event purge** runs 30 days after the event's last day. For every attendee of that event it clears emergency contacts, medical notes, dietary needs and allergies, accessibility needs, form notes, roommate names, dietary tags, and guardians' phone and email. It also clears the RSVP dietary note for that event and the network address recorded with a signature. It keeps guardian name, relationship, signed name, signed date, method, photo release, consent text, attendee names, tickets, payments, and housing nights. A dietary note saved on the person's own People entry stays until an editor changes it or the person is forgotten. A guardian's own People entry stays until Forget is used on it.
+
+## Email
+
+When email is on, the mail service (Resend) receives the purchaser's email address, the subject, and the text of each registration message: names of the attendees, the registration code, amounts, and the link to the registration page. It never receives form answers, dietary or accessibility needs, or guardian details. Only Production sends. The book keeps the text of each message. **Forget** also stops any message to that person that has not gone out. It cannot recall one that was sent, or remove the mail service's own record of it.
 
 ## Viewers
 

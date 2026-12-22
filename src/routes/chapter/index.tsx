@@ -411,6 +411,10 @@ function ChapterInner() {
         <Field label="From address">
           <Input type="email" value={form.fromAddress} onChange={(e) => setForm({ ...form, fromAddress: e.target.value })} disabled={!isAdmin} />
         </Field>
+        <p className="text-sm text-muted">
+          The From address must be on the domain set up with the mail service. Replies go to Reply-to, which can be any
+          mailbox.
+        </p>
         <Field label="Reply-to">
           <Input type="email" value={form.replyTo} onChange={(e) => setForm({ ...form, replyTo: e.target.value })} disabled={!isAdmin} />
         </Field>

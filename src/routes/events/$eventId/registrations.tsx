@@ -27,6 +27,7 @@ import {
 } from "@/lib/crm/registration-desk";
 import { downloadCsv } from "@/lib/crm/download-csv";
 import { formatWhen } from "@/lib/crm/format";
+import { confirmationLabel } from "@/lib/mail/mail-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { DIETARY_TAGS, LODGING, type DietaryKey, type LodgingKey } from "@/lib/payments/registration-details";
 import { formatCents } from "@/lib/payments/pricing";
@@ -703,7 +704,9 @@ function RegistrationCard({
               ) : null}
             </div>
           ) : null}
-          {registration.confirmationStatus === "held" ? <p className="text-sm text-muted">Held — not sent</p> : null}
+          {confirmationLabel(registration.confirmationStatus) ? (
+            <p className="text-sm text-muted">{confirmationLabel(registration.confirmationStatus)}</p>
+          ) : null}
         </div>
         {canEdit ? (
           <div className="flex flex-wrap gap-2">

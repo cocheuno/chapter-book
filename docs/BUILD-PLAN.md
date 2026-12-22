@@ -209,7 +209,8 @@ Code changes must not change the chapter's current data, or what the public webs
 | 94 | Public copy and security headers | 93 | Done (PR 75) | |
 | 102 | People and event basics | 101 | Done | |
 | **Mail** | | | | |
-| 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
+| 50 | Registration mail: confirmations and payment messages | 20 | Built; needs H12 to switch on | MAIL.md |
+| 50b | Letters and newsletters, reset links by email, "Find my registration", reminders | 50 | Ready | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
 | 60 | Review fixes: time zone, read-only reads, wording | — | Done (PR 53) | |
 | 61 | Transactions for merge and forget; merge keeps tags; stricter migration guard | — | Done (PR 54) | |
@@ -1125,9 +1126,14 @@ Admin action:
 
 ## Mail
 
-### WP-50 Switch mail on
+### WP-50 Registration mail
 
-**Needs:** D5 and H12. Follow `docs/MAIL.md`, "Switching it on", steps 4–9, then:
+Sends registration confirmations and payment messages. `docs/MAIL.md`, "As built", describes it, and "Switching it on" lists the steps for the host and the DNS.
 
+### WP-50b The rest of mail
+
+**Needs:** WP-50 switched on.
+
+- letters and newsletters from the Mail desk, with a real unsubscribe link and a postal address
 - the password-reset callback (WP-16) sends email
 - "Find my registration" and the reminders in MAIL.md, "After mail is on"

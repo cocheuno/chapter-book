@@ -1,6 +1,27 @@
 # Mail: build it now, switch it on later
 
-**Status:** Proposed. Build the outbox with Phase 1 of `docs/PAYMENTS.md`. Switch on sending when the chapter has a mailbox. Nothing here needs a mailbox to build.
+**Status:** Registration mail is built (WP-50). It stays off until the steps in "Switching it on" are done. Letters from the Mail desk are still recorded, not emailed (WP-50b).
+
+## As built
+
+**When it sends.** Only when `VERCEL_ENV` is `production`, `MAIL_PROVIDER` is `resend`, and `RESEND_API_KEY` is set. A Preview or a local copy never sends, whatever keys it has, because it can hold real addresses.
+
+**What it sends.** The registration confirmation (or the request to pay) as soon as someone registers, and "Payment received" as soon as the desk marks a registration paid. Plain text, from the From name and From address on the Chapter page, with replies to its Reply-to. The sending address must be on a domain verified with the provider. The reply address can be any mailbox.
+
+**The queue** (`src/lib/mail/outbox.ts`).
+
+- A new message is `queued` when mail is on and `held` when it is off. It is sent right after the registration is saved, so a mail failure never loses a registration.
+- Each message is claimed in one statement, so two runs cannot send it twice. A retry uses the same idempotency key.
+- If the service never answered, the message may have been delivered. It is retried only while the service still knows the same key (23 hours, and only if the text, sender and reply address are unchanged). After that it is listed under "Needs a look" and an editor decides.
+- A failed message is tried up to five times, waiting longer each time. A key that is refused, an unverified domain, or a reached quota stops the run and uses up no attempts.
+- Waiting mail goes out with the next new message, from "Send waiting email now" on the Mail desk, and once a day from `/api/mail/drain`. The schedule is in `vite.config.ts`. The host's free plan allows one run a day.
+- Just before sending, the message is checked against its registration. One that is no longer true (paid since, cancelled, refunded, past its deadline, or after the event) is not sent.
+
+**Held mail never sends by itself.** Switching mail on leaves it where it is. On the Mail desk an editor ticks what to send or not to send. Out-of-date messages are marked and cannot be sent.
+
+**Bounces and complaints.** The provider calls `/api/mail/events`, and the signature is checked. A bounce marks the message and adds one to the person's bounce count. A spam complaint sets the person's unsubscribe mark. The provider itself stops sending to an address that bounced or complained.
+
+The sections below are the original plan. Where they differ, this section is right.
 
 ## What happens today
 
@@ -136,19 +157,22 @@ The Mail desk's typed-count confirmation stays. It then writes `broadcast` outbo
    - Amazon SES is cheapest but takes more setup.
 
    The `Mailer` interface keeps the choice swappable.
-3. **DNS in Cloudflare.** Send from a subdomain (for example `mail.scs-wisconsin-usa.org`) so bulk-mail reputation can't hurt the main mailbox. Add:
+3. **DNS, at the domain's DNS host.** Send from a subdomain (for example `mail.scs-wisconsin-usa.org`) so bulk-mail reputation can't hurt the main mailbox. Add:
    - **SPF**
    - **DKIM** (the provider gives you the records)
    - **DMARC**: start with `p=none` and reports, then move to `quarantine`
 
    Gmail and Yahoo have required these for bulk senders since 2024.
-4. **Host variables** (names in `.env.example`, values in Vercel only):
-   - `MAIL_PROVIDER`
-   - `RESEND_API_KEY` or `POSTMARK_SERVER_TOKEN`
-   - `CRON_SECRET`
-   - `MAIL_WEBHOOK_SECRET`
+4. **Host variables.** On Vercel, for **Production only**. Names are in `.env.example`. Redeploy Production afterwards.
 
-   From name, from address, and reply-to already live on `chapters` (Chapter → mailbox line).
+   | Name | Value |
+   | --- | --- |
+   | `MAIL_PROVIDER` | `resend` |
+   | `RESEND_API_KEY` | A key with "Sending access" only |
+   | `CRON_SECRET` | A made-up secret of 16 or more letters and digits. Lets the daily run in |
+   | `MAIL_WEBHOOK_SECRET` | The signing secret of the webhook for `/api/mail/events`. Events: bounced, complained, failed, suppressed |
+
+   Then set From name, From address, and Reply-to on the Chapter page.
 5. **Bounces and complaints.** A provider webhook (`/api/mail/events`, signature checked) handles them:
    - bounce: adds to `persons.email_bounce_count`
    - hard bounce: stops sending to that address

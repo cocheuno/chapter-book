@@ -14,7 +14,7 @@ Built for a Society of Catholic Scientists chapter that found commercial CRMs to
 - **[Publish](docs/PUBLISH.md)** — Website desk → scs-wisconsin-usa.org
 - **[Review, September 2026](docs/REVIEW-2026-09.md)** — website, CRM gaps, and the April 2027 conference (proposed)
 - **[Payments](docs/PAYMENTS.md)** — public registration and Stripe, in phases (proposed)
-- **[Mail](docs/MAIL.md)** — an outbox now, a real mailbox later (proposed)
+- **[Mail](docs/MAIL.md)** — registration email, and how to switch it on
 - **[Build plan](docs/BUILD-PLAN.md)** — step-by-step work packages for Grok Build
 - **[Content guard](docs/CONTENT-GUARD.md)** — migration check, public-page snapshot, and data checksum for Rule 1
 

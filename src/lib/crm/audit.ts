@@ -107,6 +107,7 @@ export const listActivity = createServerFn({ method: "POST" })
         case
           when a.actor = 'public' then 'Public form'
           when a.actor = 'stripe' then 'Stripe'
+          when a.actor = 'mail' then 'Mail service'
           else coalesce(nullif(btrim(u.name), ''), u.email, 'Unknown account')
         end as who
       from audit_log a

@@ -15,6 +15,9 @@ export type ConfirmationCopy = {
   holdUntil: string | null;
 };
 
+export const ALREADY_PAID_LINE =
+  "If you have already paid, please do not pay again. We will email you once your payment is recorded.";
+
 function placeLines(whenLabel: string | null, location: string | null): string[] {
   return [whenLabel, location].filter((line): line is string => Boolean(line?.trim()));
 }
@@ -34,6 +37,8 @@ export function confirmationText(input: ConfirmationCopy): string {
     );
     if (input.payUrl?.trim()) lines.push(`Pay online: ${input.payUrl.trim()}`);
     if (input.holdUntil?.trim()) lines.push(`Pay by ${input.holdUntil.trim()} to keep your place.`);
+    // This can arrive late, and an online payment shows here only once staff record it.
+    lines.push("", ALREADY_PAID_LINE);
   } else {
     lines.push(
       `You're registered for ${input.eventTitle}.`,
@@ -55,7 +60,12 @@ export function confirmationSubject(status: string, eventTitle: string): string 
   return `You're registered: ${eventTitle}`;
 }
 
-/** Sent when the desk records the payment. It does not include the manage link. */
+/** The registration page link inside a stored confirmation. Only its hash is kept elsewhere. */
+export function pageUrlFromConfirmation(text: string | null | undefined): string | null {
+  return /^Your registration page: (https?:\/\/\S+)$/m.exec(text ?? "")?.[1] ?? null;
+}
+
+/** Sent when the desk records the payment. */
 export function paymentReceivedText(input: {
   purchaserName: string;
   amountCents: number;
@@ -65,6 +75,7 @@ export function paymentReceivedText(input: {
   whenLabel: string | null;
   location: string | null;
   contactLine: string | null;
+  pageUrl?: string | null;
 }): string {
   const lines = [
     `Hello ${input.purchaserName},`,
@@ -77,7 +88,12 @@ export function paymentReceivedText(input: {
   ];
   const place = placeLines(input.whenLabel, input.location);
   if (place.length) lines.push("", ...place);
-  lines.push("", "Your registration page is the link in your first message.");
+  lines.push(
+    "",
+    input.pageUrl
+      ? `Your registration page: ${input.pageUrl}`
+      : "Your registration page is the link in your first message.",
+  );
   if (input.contactLine?.trim()) lines.push("", input.contactLine.trim());
   return lines.join("\n");
 }

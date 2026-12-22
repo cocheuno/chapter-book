@@ -32,6 +32,10 @@ The database variables come from Vercel's Neon integration; the others are typed
 | `REQUIRE_TWO_FACTOR` | `on` requires every admin to set up two-step sign-in before using the book. `off` does not. Blank requires it only when `VERCEL_ENV` is `production`. Editors and viewers are never required to set it up. |
 | `TURNSTILE_SITE_KEY` | **Production:** the real widget's site key. **Preview:** Cloudflare's test key `1x00000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
 | `TURNSTILE_SECRET_KEY` | **Production:** the real widget's secret key. **Preview:** Cloudflare's test key `1x0000000000000000000000000000000AA`. On Production, registration and consent stay closed unless both keys are set. On Preview and locally, no keys means no check. |
+| `MAIL_PROVIDER` | **Production** only. `resend` turns email on, together with `RESEND_API_KEY`. Unset keeps every message held. No other deployment sends, whatever it has. See MAIL.md. |
+| `RESEND_API_KEY` | **Production** only. A Resend key limited to sending. |
+| `CRON_SECRET` | **Production** only. 16 or more letters and digits. Vercel sends it with the daily run that sends waiting mail; without it that run is refused. |
+| `MAIL_WEBHOOK_SECRET` | **Production** only. The signing secret (`whsec_…`) of the Resend webhook. Without it, bounce and complaint notices are refused. |
 
 Do not paste these into GitHub, Slack, or chat.
 

@@ -122,7 +122,7 @@ export const forgetPerson = createServerFn({ method: "POST" })
                 else replace(html_body, ${fullName}, 'Removed person')
               end
           where chapter_id = ${chapterId}
-            and template_key = 'registration_confirmation'
+            and template_key in ('registration_confirmation', 'registration_paid')
             and registration_id in (
               select a.registration_id
               from registration_attendees a
@@ -216,7 +216,7 @@ export const forgetPerson = createServerFn({ method: "POST" })
             to_name = null,
             text_body = 'Removed',
             html_body = null,
-            status = case when status = 'held' then 'cancelled' else status end
+            status = case when status in ('held', 'queued', 'sending', 'failed', 'bounced') then 'cancelled' else status end
         where person_id = ${personId} and chapter_id = ${chapterId}
       `;
 

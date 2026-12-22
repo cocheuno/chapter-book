@@ -191,6 +191,7 @@ type Confirmation = {
   payUrl?: string;
   holdUntilLabel?: string;
   whenLabel?: string;
+  emailing?: boolean;
 };
 
 function GuardianFields({
@@ -902,6 +903,7 @@ function RegisterPage() {
         ...(result.payUrl ? { payUrl: result.payUrl } : {}),
         ...(result.holdUntilLabel ? { holdUntilLabel: result.holdUntilLabel } : {}),
         ...(result.whenLabel ? { whenLabel: result.whenLabel } : {}),
+        ...(result.emailing ? { emailing: true } : {}),
       });
     } catch (err) {
       setError(publicErrorText(err, "Registration could not be completed. Please try again."));
@@ -946,6 +948,9 @@ function RegisterPage() {
             </a>
           </p>
           <p>Keep this link: it is how you see your registration later.</p>
+          {confirmation.emailing ? (
+            <p>We are also emailing it to you. If it does not arrive, look in your spam folder.</p>
+          ) : null}
           {confirmation.whenLabel ? <p className="text-sm text-muted">{confirmation.whenLabel}</p> : null}
           {confirmation.status === "pending" && confirmation.holdUntilLabel ? (
             <p>Pay by {confirmation.holdUntilLabel} to keep your place.</p>
