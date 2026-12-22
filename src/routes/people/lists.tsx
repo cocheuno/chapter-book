@@ -137,6 +137,11 @@ function ListsInner() {
       await saveSegment({ data: { id: selectedId, name: nextName, filter: draft } });
       const rows = await listSegments();
       setSegments(rows);
+      const match = rows.find((row) => row.id === selectedId);
+      if (match) {
+        setName(match.name);
+        setDraft(copyFilter(match.filter));
+      }
       toast.success("Saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save");

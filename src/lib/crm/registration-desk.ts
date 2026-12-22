@@ -625,10 +625,10 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
       })),
       meals: mealCounts(
         mealRows.map((row) => ({
-        partId: row.part_id,
-        partTitle: row.part_title,
-        dietary: storedDietary(readDetails(row.details)?.dietaryTags ?? [], row.dietary),
-      })),
+          partId: row.part_id,
+          partTitle: row.part_title,
+          dietary: storedDietary(readDetails(row.details)?.dietaryTags ?? [], row.dietary),
+        })),
       ),
       drift: seatDrift(
         partRows.map((part) => ({ id: part.id, title: part.title, taken: asNumber(part.taken) })),
