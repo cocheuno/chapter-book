@@ -28,6 +28,12 @@ describe("chapter scope", () => {
     assert.equal(text.includes("csvRow("), true);
   });
 
+  it("keeps guests typed in by name on the nametags", () => {
+    const text = section("export const exportNametags", "export const listClergy");
+    assert.equal(text.includes("left join persons"), true);
+    assert.equal(text.includes("p.guest_name"), true);
+  });
+
   it("scopes the previewMail event lookup", () => {
     const text = section("export const previewMail", "export const sendMail");
     assert.equal(text.includes("e.chapter_id = ${m.chapterId}"), true);

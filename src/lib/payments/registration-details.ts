@@ -233,6 +233,72 @@ export function readDetails(value: unknown): RegistrationDetails | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** Form answers added to the end of the attendee export. attendeeAnswerCells fills them in this order. */
+export const ATTENDEE_ANSWER_COLUMNS = [
+  "title",
+  "badge_name",
+  "position",
+  "city",
+  "state",
+  "dietary_choices",
+  "lodging",
+  "nights",
+  "room_share",
+  "roommate",
+  "parking",
+  "form_notes",
+  "refund_acknowledged",
+  "under_18",
+  "consent_on_file",
+  "emergency_name",
+  "emergency_phone",
+  "heard_from",
+  "news_opt_in",
+] as const;
+
+function yesNo(value: boolean): string {
+  return value ? "Yes" : "No";
+}
+
+/** Cells for ATTENDEE_ANSWER_COLUMNS. Form answers are blank when none were stored. */
+export function attendeeAnswerCells(input: {
+  details: RegistrationDetails | null;
+  isMinor: boolean;
+  consentOnFile: boolean;
+  emergencyName: string | null;
+  emergencyPhone: string | null;
+  heardFrom: string | null;
+  newsOptIn: boolean;
+}): string[] {
+  const { details } = input;
+  const answers = details
+    ? [
+        details.title,
+        details.badgeName,
+        details.position,
+        details.city,
+        details.state,
+        storedDietary(details.dietaryTags, null) ?? "",
+        lodgingLabel(details.lodging),
+        details.nights.join("; "),
+        yesNo(details.roomShare),
+        details.roommate,
+        yesNo(details.parking),
+        details.notes,
+        yesNo(details.refundAcknowledged),
+      ]
+    : Array<string>(13).fill("");
+  return [
+    ...answers,
+    yesNo(input.isMinor),
+    input.isMinor ? yesNo(input.consentOnFile) : "",
+    input.emergencyName ?? "",
+    input.emergencyPhone ?? "",
+    input.heardFrom ?? "",
+    yesNo(input.newsOptIn),
+  ];
+}
+
 /** Same shape, with notes, roommate, and dietary tags cleared. Null stays null. */
 export function purgedDetails(details: unknown): unknown {
   if (details == null) return null;

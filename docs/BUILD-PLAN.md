@@ -207,6 +207,7 @@ Code changes must not change the chapter's current data, or what the public webs
 | 92 | Never refuse money | 91 | Done (PR 73) | |
 | 93 | Registration abuse limits | 92 | Done (PR 74) | |
 | 94 | Public copy and security headers | 93 | Done (PR 75) | |
+| 102 | People and event basics | 101 | Done | |
 | **Mail** | | | | |
 | 50 | Switch mail on | 20 | Needs D5, H12 | MAIL.md |
 | **Fixes from the October 2026 architecture review** | | | | |
@@ -960,6 +961,16 @@ A Preview whose database is production's, or that cannot show it is a different 
 `translate: none` lives in the `.announcement-html :where(*)` rule, beside `scale` and `rotate`, so the built stylesheet keeps `translate:none!important`.
 
 **Done when:** the migration apply test passes and the suite is larger than 701 tests; a one-byte edit of an old migration fails the guard with "must not change"; a preview pointed at production's endpoint sends no query; a different endpoint is allowed to connect; `npm run build` passes with no `DATABASE_URL`; `npm ci` leaves the lockfile unchanged; the built stylesheet contains `translate:none!important`.
+
+### WP-102 People and event basics
+
+- **Exports.** Nametags include guests typed in by name. Meal lines count ticked diets as well as typed ones, on the desk and in the caterer file. The attendee export adds the form answers after its existing columns, and never guardian details or medical notes. An editor can export a saved list.
+- **People.** A person's roles are edited on their page. At least one is needed, and an older role that is no longer listed is kept.
+- **Events.** The title is edited on the event page. A title in use is refused. The public web page keeps its own title.
+- **Close door** asks first, writes an activity entry with the guests it marked, and can be undone. Undo changes only those guests who are still marked no-show.
+- **Home** lists overdue and undated tasks apart from "Due this week", which is today and the next six days.
+
+**Done when:** a typed guest is on the nametags; a ticked diet counts for its meal; the attendee export's first 15 columns are unchanged; a saved list exports everyone on it; roles and titles can be changed; closing the door and undoing it leaves every guest as before; an overdue task is never under "Due this week".
 
 ---
 

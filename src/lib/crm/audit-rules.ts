@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   consent_detail_viewed: { label: "Consent details viewed", group: "registration" },
   consent_received: { label: "Consent received", group: "registration" },
   consent_details_purged: { label: "Consent details deleted", group: "registration" },
+  door_closed: { label: "Door closed", group: "registration" },
+  door_reopened: { label: "Door reopened", group: "registration" },
   export: { label: "Export", group: "exports" },
   mailing_sent: { label: "Mail sent", group: "mail" },
   chapter_saved: { label: "Chapter saved", group: "chapter" },
@@ -172,6 +174,10 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
       return [text(row.code), text(row.method)].filter(Boolean).join(", ");
     case "consent_details_purged":
       return `${Number(row.rows ?? 0)} rows`;
+    case "door_closed":
+      return `${Number(row.count ?? 0)} marked no-show`;
+    case "door_reopened":
+      return `${Number(row.count ?? 0)} set back to attending`;
     case "list_item_removed":
       return [text(row.list), text(row.value)].filter(Boolean).join(": ");
     case "person_merged":

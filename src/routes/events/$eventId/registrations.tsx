@@ -25,6 +25,7 @@ import {
   releaseLapsedHolds,
   renameAttendee,
 } from "@/lib/crm/registration-desk";
+import { downloadCsv } from "@/lib/crm/download-csv";
 import { formatWhen } from "@/lib/crm/format";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { DIETARY_TAGS, LODGING, type DietaryKey, type LodgingKey } from "@/lib/payments/registration-details";
@@ -56,16 +57,6 @@ const FILTERS: { id: DeskFilter; label: string }[] = [
 ];
 
 type ConsentDetail = NonNullable<Awaited<ReturnType<typeof getConsentDetail>>>;
-
-function downloadCsv(file: { csv: string; filename: string }) {
-  const blob = new Blob([file.csv], { type: "text/csv" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = file.filename;
-  link.click();
-  const href = link.href;
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
 
 function statusTone(status: string): "ok" | "warn" | "muted" {
   if (isActiveRegistration(status)) return "ok";

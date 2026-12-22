@@ -33,6 +33,8 @@ const covered: { name: string; file: keyof typeof files }[] = [
   { name: "updateEvent", file: "actions" },
   { name: "cloneEvent", file: "actions" },
   { name: "walkUpCheckIn", file: "actions" },
+  { name: "closeDoor", file: "actions" },
+  { name: "reopenDoor", file: "actions" },
   { name: "sendMail", file: "actions" },
   { name: "logTouch", file: "actions" },
   { name: "addMissingChecklistItems", file: "actions" },

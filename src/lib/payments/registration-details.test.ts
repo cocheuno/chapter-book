@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ATTENDEE_ANSWER_COLUMNS,
   DIETARY_TAGS,
   LODGING,
   LODGING_REQUIRED,
   REFUND_REQUIRED,
   TITLES,
+  attendeeAnswerCells,
   attendeeView,
   purgedDetails,
   badgePrintName,
@@ -317,5 +319,84 @@ describe("desk details", () => {
     assert.equal("needsCare" in tagged && tagged.needsCare, true);
     assert.equal("needsCare" in blank && blank.needsCare, false);
     assert.equal("cancelled" in cancelled && cancelled.cancelled, true);
+  });
+});
+
+describe("attendeeAnswerCells", () => {
+  const person = {
+    details: null,
+    isMinor: false,
+    consentOnFile: false,
+    emergencyName: null,
+    emergencyPhone: null,
+    heardFrom: null,
+    newsOptIn: false,
+  };
+  const named = (cells: string[]) =>
+    Object.fromEntries(ATTENDEE_ANSWER_COLUMNS.map((column, index) => [column, cells[index]]));
+
+  it("fills one cell for each column, in order", () => {
+    const details = readDetails({
+      title: "Dr.",
+      badgeName: "Bea",
+      position: "Physicist",
+      city: "Exampleville",
+      state: "WI",
+      dietaryTags: ["vegan", "nut_allergy"],
+      lodging: "need_help",
+      nights: ["Thursday", "Friday"],
+      roomShare: true,
+      roommate: "Ada Example",
+      parking: false,
+      notes: "Arrives late",
+      refundAcknowledged: true,
+    });
+    assert.ok(details);
+    const cells = attendeeAnswerCells({
+      ...person,
+      details,
+      emergencyName: "Sam Example",
+      emergencyPhone: "555-0100",
+      heardFrom: "Bulletin",
+      newsOptIn: true,
+    });
+    assert.deepEqual(cells, [
+      "Dr.",
+      "Bea",
+      "Physicist",
+      "Exampleville",
+      "WI",
+      "Vegan; Nut allergy",
+      "Please help me find lodging",
+      "Thursday; Friday",
+      "Yes",
+      "Ada Example",
+      "No",
+      "Arrives late",
+      "Yes",
+      "No",
+      "",
+      "Sam Example",
+      "555-0100",
+      "Bulletin",
+      "Yes",
+    ]);
+    assert.equal(cells.length, ATTENDEE_ANSWER_COLUMNS.length);
+  });
+
+  it("leaves form answers blank when none were stored", () => {
+    const cells = attendeeAnswerCells(person);
+    assert.equal(cells.length, ATTENDEE_ANSWER_COLUMNS.length);
+    assert.deepEqual(cells.slice(0, 13), Array(13).fill(""));
+    assert.equal(named(cells).under_18, "No");
+    assert.equal(named(cells).news_opt_in, "No");
+  });
+
+  it("answers consent only for someone under 18", () => {
+    assert.equal(named(attendeeAnswerCells({ ...person, consentOnFile: true })).consent_on_file, "");
+    const minor = { ...person, isMinor: true };
+    assert.equal(named(attendeeAnswerCells(minor)).under_18, "Yes");
+    assert.equal(named(attendeeAnswerCells(minor)).consent_on_file, "No");
+    assert.equal(named(attendeeAnswerCells({ ...minor, consentOnFile: true })).consent_on_file, "Yes");
   });
 });

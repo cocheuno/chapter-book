@@ -11,6 +11,7 @@ import {
   ticketPartsUnchanged,
   uniqueEmails,
 } from "./registration-desk.ts";
+import { storedDietary } from "./registration-details.ts";
 
 const attendee = (over: Partial<{ givenName: string; familyName: string; review: boolean }> = {}) => ({
   givenName: "Ann",
@@ -122,6 +123,34 @@ describe("mealCounts", () => {
       { partId: "lunch", partTitle: "Lunch", dietary: "None given", count: 2 },
       { partId: "lunch", partTitle: "Lunch", dietary: "vegan", count: 2 },
     ]);
+  });
+});
+
+describe("mealCounts with ticked diets", () => {
+  it("counts a ticked box, typed text, both, and neither", () => {
+    const answers: { tags: string[]; text: string | null }[] = [
+      { tags: ["vegan"], text: null },
+      { tags: ["vegan"], text: "" },
+      { tags: [], text: "no onions" },
+      { tags: ["vegetarian"], text: "no onions" },
+      { tags: [], text: null },
+    ];
+    const rows = mealCounts(
+      answers.map(({ tags, text }) => ({
+        partId: "lunch",
+        partTitle: "Lunch",
+        dietary: storedDietary(tags, text),
+      })),
+    );
+    assert.deepEqual(
+      rows.map((row) => [row.dietary, row.count]),
+      [
+        ["Vegan", 2],
+        ["no onions", 1],
+        ["None given", 1],
+        ["Vegetarian; no onions", 1],
+      ],
+    );
   });
 });
 

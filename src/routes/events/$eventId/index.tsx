@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ConfirmRemove } from "@/components/confirm-remove";
 import { Crumbs } from "@/components/crumbs";
 import { TaskAssigneeSelect } from "@/components/task-assignee";
 import { Gated } from "@/components/gate";
@@ -8,6 +9,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ConferencePublicEditor } from "@/components/conference-public-editor";
 import { checklistPlan, missingChecklistItems } from "@/lib/crm/checklist";
 import { ADMISSIONS, hatLabel, OCCASIONS } from "@/lib/crm/constants";
+import { downloadCsv } from "@/lib/crm/download-csv";
 import { getEventWebPage, setEventWebPage } from "@/lib/crm/event-page";
 import { DEFAULT_TZ, formatWhen, fromDatetimeLocal, toDatetimeLocal } from "@/lib/crm/format";
 import {
@@ -20,6 +22,7 @@ import {
   getEvent,
   listClergy,
   listParishes,
+  reopenDoor,
   setTaskDueOn,
   setTaskStatus,
   updateEvent,
@@ -175,6 +178,9 @@ function EventInner() {
       <section className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <div className="space-y-4 rounded-xl border border-line bg-surface p-4">
           <h2 className="font-display text-xl">Planning</h2>
+          {data.role !== "viewer" ? (
+            <TitleForm key={e.title ?? ""} eventId={eventId} title={e.title ?? ""} onSaved={load} />
+          ) : null}
           <Field label="Status">
             <Select
               value={e.status ?? "planning"}
@@ -465,29 +471,23 @@ function EventInner() {
         >
           Clone for next year
         </Button>
-        <Button
-          variant="secondary"
-          onClick={async () => {
-            await closeDoor({ data: eventId });
-            toast.success("Remaining yeses marked no-show.");
-            load();
-          }}
-        >
-          Close door
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={async () => {
-            const r = await exportNametags({ data: eventId });
-            const blob = new Blob([r.csv], { type: "text/csv" });
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = r.filename;
-            a.click();
-          }}
-        >
-          Export nametags
-        </Button>
+        {data.role !== "viewer" ? (
+          <>
+            <DoorButtons eventId={eventId} startsAt={e.starts_at} door={data.door} onChanged={load} />
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                try {
+                  downloadCsv(await exportNametags({ data: eventId }));
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not export");
+                }
+              }}
+            >
+              Export nametags
+            </Button>
+          </>
+        ) : null}
         {data.role !== "viewer" ? (
           <Button type="button" variant="ghost" onClick={() => setEmailOpen((open) => !open)}>
             Export attendee emails
@@ -582,5 +582,108 @@ function EventInner() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function TitleForm({ eventId, title, onSaved }: { eventId: string; title: string; onSaved: () => void }) {
+  const [value, setValue] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const next = value.trim();
+  return (
+    <form
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        setBusy(true);
+        try {
+          await updateEvent({ data: { id: eventId, title: next } });
+          toast.success("Saved");
+          onSaved();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not save");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Field label="Title">
+        <Input value={value} maxLength={200} onChange={(ev) => setValue(ev.target.value)} />
+      </Field>
+      <p className="mt-1 text-xs text-muted">
+        Used in the book, on the registration form and in confirmations. The public web page has its own title.
+      </p>
+      <Button type="submit" variant="secondary" className="mt-2" disabled={busy || !next || next === title}>
+        Save title
+      </Button>
+    </form>
+  );
+}
+
+function DoorButtons({
+  eventId,
+  startsAt,
+  door,
+  onChanged,
+}: {
+  eventId: string;
+  startsAt: string | null;
+  door: { waiting: number; undo: number };
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const notStarted = !startsAt || new Date(startsAt).getTime() > Date.now();
+  const guests =
+    door.waiting === 1 ? "1 guest said yes and is not checked in." : `${door.waiting} guests said yes and are not checked in.`;
+
+  async function run(action: () => Promise<string>, failed: string) {
+    setBusy(true);
+    try {
+      toast.success(await action());
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {door.waiting > 0 && !busy ? (
+        <ConfirmRemove
+          title=""
+          triggerLabel="Close door"
+          heading="Close the door?"
+          description={`${notStarted ? "This gathering has not started yet. " : ""}${guests} They will be marked no-show. You can undo this.`}
+          cancelLabel="Keep it open"
+          confirmLabel="Mark no-shows"
+          triggerClassName="inline-flex min-h-11 items-center justify-center rounded-md border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-paper-2"
+          onConfirm={() =>
+            run(async () => {
+              const { count } = await closeDoor({ data: eventId });
+              return `${count} marked no-show.`;
+            }, "Could not close the door")
+          }
+        />
+      ) : (
+        <Button type="button" variant="secondary" disabled>
+          Close door
+        </Button>
+      )}
+      {door.undo > 0 ? (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const { count } = await reopenDoor({ data: eventId });
+              return `${count} set back to attending.`;
+            }, "Could not undo")
+          }
+        >
+          Undo close door ({door.undo})
+        </Button>
+      ) : null}
+    </>
   );
 }
