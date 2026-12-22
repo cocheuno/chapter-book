@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ListSelect } from "@/components/list-select";
 import { PersonPartnersFields } from "@/components/person-partners-fields";
-import { roleLabel } from "@/lib/crm/constants";
+import { PERSON_ROLES, roleLabel } from "@/lib/crm/constants";
 import { addAffiliation, getPerson, listPartners, logTouch, removeAffiliation, searchAll, setPersonStatus, updatePerson } from "@/lib/crm/actions";
 import { forgetPerson } from "@/lib/crm/forget";
 import { nameMatches } from "@/lib/crm/forget-rules";
@@ -26,6 +26,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/people/$personId")({ component: PersonPage });
+
+/** The listed roles, then any older role this person still has. */
+function roleChoices(saved: string[]): string[] {
+  const listed: string[] = PERSON_ROLES.map((role) => role.key);
+  return [...listed, ...saved.filter((key) => !listed.includes(key))];
+}
 
 function PersonPage() {
   return (
@@ -66,6 +72,7 @@ function PersonInner() {
     dietary: "",
     notes: "",
   });
+  const [roles, setRoles] = useState<string[]>([]);
   const [status, setStatus] = useState("active");
   const [deceasedOn, setDeceasedOn] = useState("");
   const [role, setRole] = useState<"admin" | "editor" | "viewer" | null>(null);
@@ -121,6 +128,7 @@ function PersonInner() {
         dietary: String(p.dietary ?? ""),
         notes: String(p.notes ?? ""),
       });
+      setRoles(d.roles);
       setStatus(String(p.status ?? "active"));
       setDeceasedOn(String(p.deceased_on ?? ""));
     });
@@ -341,6 +349,10 @@ function PersonInner() {
         className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (roles.length === 0) {
+            toast.error("Choose at least one role.");
+            return;
+          }
           try {
             await updatePerson({
               data: {
@@ -354,7 +366,7 @@ function PersonInner() {
                 postNominals: name.postNominals,
                 salutationOverride: name.salutationOverride,
                 ...edit,
-                roles: data.roles.length ? data.roles : ["friend"],
+                roles,
               },
             });
             toast.success("Saved");
@@ -367,6 +379,24 @@ function PersonInner() {
         <PersonNameFields value={name} onChange={setName} />
         {canEdit && (
           <>
+            <fieldset className="sm:col-span-2">
+              <legend className="mb-1 text-sm font-medium text-ink-soft">Roles</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {roleChoices(data.roles).map((key) => (
+                  <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="size-5"
+                      checked={roles.includes(key)}
+                      onChange={(e) =>
+                        setRoles(e.target.checked ? [...roles, key] : roles.filter((item) => item !== key))
+                      }
+                    />
+                    {roleLabel(key)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <Field label="Email">
               <Input type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} autoComplete="email" />
             </Field>

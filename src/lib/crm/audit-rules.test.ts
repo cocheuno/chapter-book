@@ -67,6 +67,8 @@ describe("AUDIT_ACTIONS", () => {
       "confirmation_viewed",
       "consent_received",
       "consent_details_purged",
+      "door_closed",
+      "door_reopened",
       "export",
       "mailing_sent",
       "chapter_saved",
@@ -170,6 +172,13 @@ describe("auditSummary", () => {
     assert.equal(auditSummary("password_reset_used", {}), "");
     assert.equal(auditSummary("sessions_revoked", { count: 4 }), "4 sessions");
     assert.equal(auditSummary("not_a_real_action", { token: "nope" }), "");
+  });
+
+  it("counts the guests a closed or reopened door changed", () => {
+    assert.equal(auditSummary("door_closed", { count: 3, participationIds: ["a", "b", "c"] }), "3 marked no-show");
+    assert.equal(auditSummary("door_reopened", { count: 2 }), "2 set back to attending");
+    assert.equal(actionsInGroup("registration").includes("door_closed"), true);
+    assert.equal(actionsInGroup("registration").includes("door_reopened"), true);
   });
 
   it("names both people when two records are merged", () => {

@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { listEvents } from "@/lib/crm/actions";
 import { ORG_TYPES, PERSON_ROLES } from "@/lib/crm/constants";
+import { downloadCsv } from "@/lib/crm/download-csv";
 import { getSessionContext } from "@/lib/crm/member";
 import type { SegmentFilter } from "@/lib/crm/segment-rules";
-import { deleteSegment, listSegments, previewSegment, saveSegment } from "@/lib/crm/segments";
+import { deleteSegment, exportSegment, listSegments, previewSegment, saveSegment } from "@/lib/crm/segments";
 import { listTags } from "@/lib/crm/tags";
 import { useListHref } from "@/lib/nav/nav-store";
 import { useEffect, useState } from "react";
@@ -144,6 +145,20 @@ function ListsInner() {
     }
   }
 
+  async function exportList() {
+    if (!selectedId) return;
+    setBusy(true);
+    try {
+      const file = await exportSegment({ data: { id: selectedId } });
+      downloadCsv(file);
+      toast.success(`Exported ${file.rows} ${file.rows === 1 ? "person" : "people"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove() {
     if (!selectedId) return;
     setBusy(true);
@@ -159,6 +174,9 @@ function ListsInner() {
       setBusy(false);
     }
   }
+
+  const selected = segments.find((item) => item.id === selectedId);
+  const unsaved = selected != null && JSON.stringify(draft) !== JSON.stringify(selected.filter);
 
   return (
     <div className="space-y-6">
@@ -304,9 +322,20 @@ function ListsInner() {
               <Button type="button" disabled={busy || !selectedId || !name.trim()} onClick={() => void saveExisting()}>
                 Save
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy || !selected || unsaved}
+                onClick={() => void exportList()}
+              >
+                Export list
+              </Button>
               <Button type="button" variant="danger" disabled={busy || !selectedId} onClick={() => void remove()}>
                 Delete
               </Button>
+              {unsaved ? (
+                <p className="w-full text-sm text-ink-soft">Save your changes to export this list.</p>
+              ) : null}
             </div>
           )}
         </div>

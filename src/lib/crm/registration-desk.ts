@@ -28,6 +28,8 @@ import {
 import { parsePriceCents, seatsLeft } from "@/lib/payments/pricing";
 import { mealCounts, partReleases, seatDrift } from "@/lib/payments/registration-desk";
 import {
+  ATTENDEE_ANSWER_COLUMNS,
+  attendeeAnswerCells,
   attendeeView,
   badgePrintName,
   dietaryTagCounts,
@@ -35,6 +37,7 @@ import {
   personRoleKey,
   purgedDetails,
   readDetails,
+  storedDietary,
 } from "@/lib/payments/registration-details";
 import {
   holdLapsed,
@@ -416,8 +419,8 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
     const counted: Record<string, number> = {};
     for (const row of countedRows) counted[row.part_id] = asNumber(row.n);
 
-    const mealRows = await sql<{ attendee_id: string; part_id: string; part_title: string; dietary: string | null }>`
-      select distinct a.id as attendee_id, p.id as part_id, p.title as part_title, a.dietary
+    const mealRows = await sql<{ attendee_id: string; part_id: string; part_title: string; dietary: string | null; details: unknown }>`
+      select distinct a.id as attendee_id, p.id as part_id, p.title as part_title, a.dietary, a.details
       from registration_attendees a
       join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       join attendee_items ai on ai.attendee_id = a.id
@@ -621,7 +624,11 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
         count: asNumber(ticket.count),
       })),
       meals: mealCounts(
-        mealRows.map((row) => ({ partId: row.part_id, partTitle: row.part_title, dietary: row.dietary })),
+        mealRows.map((row) => ({
+        partId: row.part_id,
+        partTitle: row.part_title,
+        dietary: storedDietary(readDetails(row.details)?.dietaryTags ?? [], row.dietary),
+      })),
       ),
       drift: seatDrift(
         partRows.map((part) => ({ id: part.id, title: part.title, taken: asNumber(part.taken) })),
@@ -1429,6 +1436,13 @@ export const exportRegistrationAttendees = createServerFn({ method: "POST" })
       dietary: string | null;
       accessibility: string | null;
       attendee_status: string;
+      details: unknown;
+      is_minor: boolean;
+      consent_on_file: boolean;
+      emergency_name: string | null;
+      emergency_phone: string | null;
+      heard_from: string | null;
+      news_opt_in: boolean;
     }>`
       select r.code, r.status as registration_status,
         to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as registered_at_utc,
@@ -1436,7 +1450,12 @@ export const exportRegistrationAttendees = createServerFn({ method: "POST" })
         a.given_name, a.family_name, a.email as attendee_email, a.badge_affiliation,
         coalesce(string_agg(t.name, '; ' order by t.sort_order, t.name), '') as tickets,
         a.dietary, a.accessibility,
-        case when a.cancelled_at is null then 'active' else 'cancelled' end as attendee_status
+        case when a.cancelled_at is null then 'active' else 'cancelled' end as attendee_status,
+        a.details, a.is_minor, a.emergency_name, a.emergency_phone, r.heard_from, r.news_opt_in,
+        exists (
+          select 1 from guardian_consents g
+          where g.attendee_id = a.id and g.chapter_id = a.chapter_id
+        ) as consent_on_file
       from registration_attendees a
       join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       left join registration_pages rp on rp.event_id = r.event_id and rp.chapter_id = r.chapter_id
@@ -1468,6 +1487,7 @@ export const exportRegistrationAttendees = createServerFn({ method: "POST" })
         "dietary",
         "accessibility",
         "attendee_status",
+        ...ATTENDEE_ANSWER_COLUMNS,
       ],
       rows.map((row) => [
         row.code,
@@ -1485,6 +1505,15 @@ export const exportRegistrationAttendees = createServerFn({ method: "POST" })
         row.dietary,
         row.accessibility,
         row.attendee_status,
+        ...attendeeAnswerCells({
+          details: readDetails(row.details),
+          isMinor: row.is_minor === true,
+          consentOnFile: row.consent_on_file === true,
+          emergencyName: row.emergency_name,
+          emergencyPhone: row.emergency_phone,
+          heardFrom: row.heard_from,
+          newsOptIn: row.news_opt_in === true,
+        }),
       ]),
     );
     await exportAudit(sql, member.chapterId, member.userId, eventId, "attendees", rows.length);
@@ -1498,8 +1527,8 @@ export const exportCatererCounts = createServerFn({ method: "POST" })
     const member = await editor(context.userId);
     const sql = await getSql();
     await requireEvent(sql, member.chapterId, eventId);
-    const mealRows = await sql<{ attendee_id: string; part_id: string; part_title: string; dietary: string | null }>`
-      select distinct a.id as attendee_id, p.id as part_id, p.title as part_title, a.dietary
+    const mealRows = await sql<{ attendee_id: string; part_id: string; part_title: string; dietary: string | null; details: unknown }>`
+      select distinct a.id as attendee_id, p.id as part_id, p.title as part_title, a.dietary, a.details
       from registration_attendees a
       join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       join attendee_items ai on ai.attendee_id = a.id
@@ -1517,7 +1546,11 @@ export const exportCatererCounts = createServerFn({ method: "POST" })
         and p.is_meal
     `;
     const counts = mealCounts(
-      mealRows.map((row) => ({ partId: row.part_id, partTitle: row.part_title, dietary: row.dietary })),
+      mealRows.map((row) => ({
+        partId: row.part_id,
+        partTitle: row.part_title,
+        dietary: storedDietary(readDetails(row.details)?.dietaryTags ?? [], row.dietary),
+      })),
     );
     const groups = new Map<string, { title: string; rows: typeof counts }>();
     for (const row of counts) {

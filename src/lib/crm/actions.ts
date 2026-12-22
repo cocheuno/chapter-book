@@ -5,6 +5,9 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { nid, lowerEmail, partySizeInRange } from "./ids";
 import { CONFERENCE_CHECKLIST, GOLD_MASS_CHECKLIST, OCCASIONS, isSingularOffice, roleLabel } from "./constants";
 import { missingChecklistItems } from "./checklist";
+import { doorUndoIds } from "./door-rules";
+import { lastDayOfWeek, splitHomeTasks } from "./home-tasks";
+import { rolesToSave } from "./person-role-rules";
 import { todayIn } from "./dates";
 import { formatWhen, schoolYearStartIso } from "./format";
 import {
@@ -126,6 +129,7 @@ export const getHome = createServerFn({ method: "GET" })
       `;
       openChecklist = t[0]?.n ?? 0;
     }
+    const today = todayIn(m.timezone);
     const taskRows = await sql<{
       id: string;
       title: string;
@@ -140,11 +144,12 @@ export const getHome = createServerFn({ method: "GET" })
         u.name as assignee_user_name, u.email as assignee_email
       from tasks t
       left join "user" u on u.id = t.assignee_user_id
-      where t.chapter_id = ${m.chapterId} and t.status = 'open'
-      order by t.due_on nulls last
-      limit 6
+      where t.chapter_id = ${m.chapterId}
+        and t.status = 'open'
+        and (t.due_on is null or t.due_on <= ${lastDayOfWeek(today)}::date)
+      order by t.due_on nulls last, t.title, t.id
     `;
-    const tasks = tasksForRole(m.role, taskRows);
+    const homeTasks = splitHomeTasks(tasksForRole(m.role, taskRows), today);
     const myTaskRows = await sql<{
       id: string;
       title: string;
@@ -186,7 +191,6 @@ export const getHome = createServerFn({ method: "GET" })
       order by o.name
       limit 5
     `;
-    const today = todayIn(m.timezone);
     const clergyDue = `${today.slice(0, 4)}-06-30`;
     const clergyTask = await sql<{ id: string }>`
       select id from tasks
@@ -254,7 +258,9 @@ export const getHome = createServerFn({ method: "GET" })
       nextEvent: next,
       rsvp,
       openChecklist,
-      tasks,
+      tasks: homeTasks.week,
+      overdueTasks: homeTasks.overdue,
+      undatedTasks: homeTasks.undated,
       myTasks,
       quietSchools: quiet,
       clergyReminder: clergyReminderDue(today),
@@ -697,6 +703,15 @@ export const updatePerson = createServerFn({ method: "POST" })
     const mid = splitMiddle(data.middleName ?? data.middleInitial);
     const suffix = (data.suffix ?? "").trim() || null;
     return withTransaction(async (tx) => {
+      const currentRoles = await tx<{ role_key: string }>`
+        select r.role_key from person_roles r
+        join persons p on p.id = r.person_id and p.chapter_id = ${m.chapterId}
+        where r.person_id = ${data.id}
+      `;
+      const roles = rolesToSave(
+        data.roles,
+        currentRoles.map((row) => row.role_key),
+      );
       let postSource = data.postNominals;
       let saluteSource = data.salutationOverride;
       if (postSource === undefined || saluteSource === undefined) {
@@ -777,7 +792,7 @@ export const updatePerson = createServerFn({ method: "POST" })
         where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
       await tx`delete from person_roles where person_id = ${data.id}`;
-      for (const r of data.roles) {
+      for (const r of roles) {
         await tx`insert into person_roles (person_id, role_key) values (${data.id}, ${r})`;
       }
       return { ok: true };
@@ -1285,6 +1300,20 @@ export const listEvents = createServerFn({ method: "GET" })
     `;
   });
 
+async function readDoorUndoIds(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  chapterId: string,
+  eventId: string,
+): Promise<string[]> {
+  const rows = await sql<{ action: string; detail: unknown }>`
+    select action, detail from audit_log
+    where chapter_id = ${chapterId} and entity = 'event' and entity_id = ${eventId}
+      and action in ('door_closed', 'door_reopened')
+    order by at desc, id desc
+  `;
+  return doorUndoIds(rows);
+}
+
 export const getEvent = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator((id: string) => id)
@@ -1343,6 +1372,14 @@ export const getEvent = createServerFn({ method: "GET" })
       where event_id = ${id} and party_type = 'person' and guest_status is not null
       group by guest_status
     `;
+    const undoIds = await readDoorUndoIds(sql, m.chapterId, id);
+    const door = await sql<{ waiting: number; undo: number }>`
+      select
+        count(*) filter (where guest_status = 'attending')::int as waiting,
+        count(*) filter (where guest_status = 'no_show' and id = any(${undoIds}::text[]))::int as undo
+      from participations
+      where event_id = ${id} and chapter_id = ${m.chapterId} and party_type = 'person'
+    `;
     const companion = await sql<{ id: string; title: string }>`
       select e.id, e.title from event_links l
       join events e on e.id = case when l.event_id_a = ${id} then l.event_id_b else l.event_id_a end
@@ -1361,6 +1398,7 @@ export const getEvent = createServerFn({ method: "GET" })
       tasks,
       role: m.role,
       counts,
+      door: { waiting: door[0]?.waiting ?? 0, undo: door[0]?.undo ?? 0 },
       companion: companion[0] ?? null,
       checklistStart: start[0]?.d ?? null,
     };
@@ -1442,7 +1480,7 @@ export const updateEvent = createServerFn({ method: "POST" })
   .validator(
     z.object({
       id: z.string(),
-      title: z.string().optional(),
+      title: z.string().trim().min(1).max(200).optional(),
       status: z.string().optional(),
       startsAt: z.string().optional(),
       venueOrganizationId: z.string().nullable().optional(),
@@ -1462,10 +1500,29 @@ export const updateEvent = createServerFn({ method: "POST" })
     const m = await ctx(context.userId);
     assertEditor(m.role);
     return withTransaction(async (tx) => {
-      const cur = await tx<{ type_key: string; starts_at: string | null; venue_organization_id: string | null; venue_detail: string | null }>`
-        select type_key, starts_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
+      const cur = await tx<{
+        title: string;
+        status: string;
+        type_key: string;
+        starts_at: string | null;
+        venue_organization_id: string | null;
+        venue_detail: string | null;
+      }>`
+        select title, status, type_key, starts_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
       if (!cur[0]) throw new Error("Event not found");
+      const nextTitle = data.title ?? cur[0].title;
+      const nextStatus = data.status ?? cur[0].status;
+      if (nextStatus !== "cancelled" && (nextTitle !== cur[0].title || cur[0].status === "cancelled")) {
+        const sameTitle = await tx<{ title: string }>`
+          select title from events
+          where chapter_id = ${m.chapterId}
+            and lower(title) = ${foldName(nextTitle)}
+            and status <> 'cancelled'
+            and id <> ${data.id}
+        `;
+        if (sameTitle[0]) throw new Error(`${sameTitle[0].title} is already on the calendar.`);
+      }
       if (data.status === "confirmed" || data.status === "complete") {
         const starts = data.startsAt ?? cur[0].starts_at;
         const venue = data.venueOrganizationId !== undefined ? data.venueOrganizationId : cur[0].venue_organization_id;
@@ -1486,19 +1543,24 @@ export const updateEvent = createServerFn({ method: "POST" })
               `
             )[0]?.celebrant_id
           : data.celebrantId;
-      await tx`
-        update events set
-          title = coalesce(${data.title ?? null}, title),
-          status = coalesce(${data.status ?? null}, status),
-          admission = coalesce(${data.admission ?? null}, admission),
-          starts_at = coalesce(${data.startsAt ?? null}, starts_at),
-          venue_organization_id = ${data.venueOrganizationId === undefined ? cur[0].venue_organization_id : data.venueOrganizationId},
-          venue_detail = coalesce(${data.venueDetail ?? null}, venue_detail),
-          celebrant_id = ${storedCelebrant},
-          summary = coalesce(${data.summary ?? null}, summary),
-          internal_notes = coalesce(${data.internalNotes ?? null}, internal_notes)
-        where id = ${data.id} and chapter_id = ${m.chapterId}
-      `;
+      try {
+        await tx`
+          update events set
+            title = coalesce(${data.title ?? null}, title),
+            status = coalesce(${data.status ?? null}, status),
+            admission = coalesce(${data.admission ?? null}, admission),
+            starts_at = coalesce(${data.startsAt ?? null}, starts_at),
+            venue_organization_id = ${data.venueOrganizationId === undefined ? cur[0].venue_organization_id : data.venueOrganizationId},
+            venue_detail = coalesce(${data.venueDetail ?? null}, venue_detail),
+            celebrant_id = ${storedCelebrant},
+            summary = coalesce(${data.summary ?? null}, summary),
+            internal_notes = coalesce(${data.internalNotes ?? null}, internal_notes)
+          where id = ${data.id} and chapter_id = ${m.chapterId}
+        `;
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Error(`${nextTitle} is already on the calendar.`);
+        throw err;
+      }
       async function upsertSlot(key: string, text: string | null, person: string | null, org: string | null) {
         await tx`delete from event_slots where event_id = ${data.id} and slot_key = ${key}`;
         if (text || person || org) {
@@ -2139,16 +2201,61 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
 
 export const closeDoor = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((eventId: string) => eventId)
+  .validator(z.string().min(1).parse)
   .handler(async ({ context, data: eventId }) => {
     const m = await ctx(context.userId);
     assertEditor(m.role);
-    const sql = await getSql();
-    await sql`
-      update participations set guest_status = 'no_show'
-      where event_id = ${eventId} and chapter_id = ${m.chapterId} and guest_status = 'attending'
-    `;
-    return { ok: true };
+    return withTransaction(async (tx) => {
+      await assertChapterEvent(tx, m.chapterId, eventId);
+      const marked = await tx<{ id: string }>`
+        update participations set guest_status = 'no_show'
+        where event_id = ${eventId} and chapter_id = ${m.chapterId}
+          and party_type = 'person' and guest_status = 'attending'
+        returning id
+      `;
+      if (marked.length > 0) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "door_closed",
+          entity: "event",
+          entityId: eventId,
+          detail: { count: marked.length, participationIds: marked.map((row) => row.id) },
+        });
+      }
+      return { count: marked.length };
+    });
+  });
+
+/** Sets back to attending the guests that "Close door" marked no-show and nobody has changed since. */
+export const reopenDoor = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.string().min(1).parse)
+  .handler(async ({ context, data: eventId }) => {
+    const m = await ctx(context.userId);
+    assertEditor(m.role);
+    return withTransaction(async (tx) => {
+      await assertChapterEvent(tx, m.chapterId, eventId);
+      const ids = await readDoorUndoIds(tx, m.chapterId, eventId);
+      if (ids.length === 0) return { count: 0 };
+      const restored = await tx<{ id: string }>`
+        update participations set guest_status = 'attending'
+        where event_id = ${eventId} and chapter_id = ${m.chapterId}
+          and guest_status = 'no_show' and id = any(${ids}::text[])
+        returning id
+      `;
+      if (restored.length > 0) {
+        await recordAudit(tx, {
+          chapterId: m.chapterId,
+          actor: m.userId,
+          action: "door_reopened",
+          entity: "event",
+          entityId: eventId,
+          detail: { count: restored.length },
+        });
+      }
+      return { count: restored.length };
+    });
   });
 
 export const listMail = createServerFn({ method: "GET" })
@@ -2813,15 +2920,16 @@ export const exportNametags = createServerFn({ method: "POST" })
       person_dietary: string | null;
       org_name: string | null;
     }>`
-      select pe.honorific, pe.display_name, p.party_size, p.kind_key, p.guest_status,
+      select pe.honorific, coalesce(pe.display_name, p.guest_name) as display_name, p.party_size, p.kind_key, p.guest_status,
              p.dietary_for_this_event as dietary, pe.dietary as person_dietary, o.name as org_name
       from participations p
       join events e on e.id = p.event_id and e.chapter_id = ${m.chapterId}
-      join persons pe on pe.id = p.person_id
+      left join persons pe on pe.id = p.person_id
       left join organizations o on o.id = p.organization_id
       where p.event_id = ${eventId} and p.party_type = 'person'
         and p.guest_status in ('attending', 'attended', 'no_response')
-      order by pe.display_name
+        and (pe.id is not null or btrim(coalesce(p.guest_name, '')) <> '')
+      order by coalesce(pe.display_name, p.guest_name), p.id
     `;
     await recordAudit(sql, {
       chapterId: m.chapterId,

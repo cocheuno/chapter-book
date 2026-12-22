@@ -13,6 +13,8 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/")({ component: HomePage });
 
+const OVERDUE_SHOWN = 10;
+
 function HomePage() {
   return (
     <Gated>
@@ -24,6 +26,7 @@ function HomePage() {
 function HomeInner() {
   const [data, setData] = useState<Awaited<ReturnType<typeof getHome>> | null>(null);
   const [assignees, setAssignees] = useState<{ userId: string; name: string }[]>([]);
+  const [allOverdue, setAllOverdue] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   function load() {
     getHome()
@@ -42,6 +45,7 @@ function HomeInner() {
   useEffect(load, []);
   if (err) return <p className="text-danger">{err}</p>;
   if (!data) return <p className="text-muted">Gathering the chapter…</p>;
+  const canEdit = data.member.role !== "viewer";
 
   return (
     <div className="space-y-8">
@@ -171,40 +175,39 @@ function HomeInner() {
       ) : null}
 
       <section>
-        <div className="mb-3 flex items-baseline justify-between">
-          <h2 className="font-display text-xl">Due this week</h2>
-        </div>
+        <h2 className="mb-3 font-display text-xl">Due this week</h2>
         {data.tasks.length === 0 ? (
-          <p className="text-muted">Nothing due. Enjoy ordinary time.</p>
+          <p className="text-muted">
+            {data.overdueTasks.length > 0 ? "Nothing else due this week." : "Nothing due. Enjoy ordinary time."}
+          </p>
         ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-            {data.tasks.map((t) => (
-              <li key={t.id} className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-4 py-2">
-                <span>{t.title}</span>
-                <span className="flex flex-wrap items-center gap-2 text-sm text-muted tabular-nums">
-                  <span>
-                    {t.due_on ?? ""}
-                    {t.hat ? ` · ${hatLabel(t.hat)}` : ""}
-                    {t.assignee_name ? ` · ${t.assignee_name}` : ""}
-                  </span>
-                  {data.member.role !== "viewer" ? (
-                    <TaskAssigneeSelect
-                      assigneeId={t.assignee_user_id}
-                      assigneeName={t.assignee_name}
-                      assignees={assignees}
-                      onChange={(userId) =>
-                        setTaskAssignee({ data: { taskId: t.id, userId } })
-                          .then(load)
-                          .catch((error) => toast.error(error instanceof Error ? error.message : "Could not assign"))
-                      }
-                    />
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <TaskRows tasks={data.tasks} canEdit={canEdit} assignees={assignees} onChanged={load} />
         )}
       </section>
+
+      {data.overdueTasks.length > 0 ? (
+        <section>
+          <h2 className="mb-3 font-display text-xl">Overdue ({data.overdueTasks.length})</h2>
+          <TaskRows
+            tasks={allOverdue ? data.overdueTasks : data.overdueTasks.slice(0, OVERDUE_SHOWN)}
+            canEdit={canEdit}
+            assignees={assignees}
+            onChanged={load}
+          />
+          {!allOverdue && data.overdueTasks.length > OVERDUE_SHOWN ? (
+            <Button variant="secondary" className="mt-3" onClick={() => setAllOverdue(true)}>
+              Show all {data.overdueTasks.length}
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {data.undatedTasks.length > 0 ? (
+        <section>
+          <h2 className="mb-3 font-display text-xl">No date</h2>
+          <TaskRows tasks={data.undatedTasks} canEdit={canEdit} assignees={assignees} onChanged={load} />
+        </section>
+      ) : null}
 
       <section>
         <h2 className="mb-3 font-display text-xl">Quiet schools this year</h2>
@@ -230,5 +233,61 @@ function HomeInner() {
         )}
       </section>
     </div>
+  );
+}
+
+function TaskRows({
+  tasks,
+  canEdit,
+  assignees,
+  onChanged,
+}: {
+  tasks: Awaited<ReturnType<typeof getHome>>["tasks"];
+  canEdit: boolean;
+  assignees: { userId: string; name: string }[];
+  onChanged: () => void;
+}) {
+  return (
+    <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+      {tasks.map((t) => (
+        <li key={t.id} className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-4 py-2">
+          <span className="flex min-w-0 items-center gap-2">
+            {canEdit ? (
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                aria-label={`Mark done: ${t.title}`}
+                checked={false}
+                onChange={() =>
+                  setTaskStatus({ data: { id: t.id, status: "done" } })
+                    .then(onChanged)
+                    .catch((error) => toast.error(error instanceof Error ? error.message : "Could not update"))
+                }
+              />
+            ) : null}
+            <span>{t.title}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-2 text-sm text-muted tabular-nums">
+            <span>
+              {t.due_on ?? ""}
+              {t.hat ? ` · ${hatLabel(t.hat)}` : ""}
+              {t.assignee_name ? ` · ${t.assignee_name}` : ""}
+            </span>
+            {canEdit ? (
+              <TaskAssigneeSelect
+                assigneeId={t.assignee_user_id}
+                assigneeName={t.assignee_name}
+                assignees={assignees}
+                onChange={(userId) =>
+                  setTaskAssignee({ data: { taskId: t.id, userId } })
+                    .then(onChanged)
+                    .catch((error) => toast.error(error instanceof Error ? error.message : "Could not assign"))
+                }
+              />
+            ) : null}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

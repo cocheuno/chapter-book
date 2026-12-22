@@ -61,6 +61,8 @@ In People, organizations, guest lists, search and segments a viewer sees names, 
 
 Event email exports: the event page can export the emails of an event's guests for one message. Unsubscribed, do-not-contact, deceased and forgotten people are left out. Each export is in the activity log. Use Bcc, and delete the file when the message is sent.
 
+Attendee and saved-list exports: the attendee export holds form answers, dietary and accessibility needs, and adults' emergency contacts. It never holds guardian details or medical notes. A saved-list export holds contact details. Both are for editors and admins, and each is in the activity log. The after-event purge and Forget cannot reach a file that was already downloaded, so delete it once it has been used.
+
 ## Sign-in records
 
 The sign-in limit stores the network address of each sign-in attempt for at most about a day. Expired sessions are deleted a day after they expire. Both are removed the next time anyone signs in.
