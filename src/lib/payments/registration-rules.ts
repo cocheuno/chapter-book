@@ -13,6 +13,8 @@ export type RegistrationAttendeeInput = {
   familyName: string;
   email?: string;
   under18: boolean;
+  /** Ticked on the form when the event has no guardian consent text. */
+  adultConfirmed?: boolean;
   admissionId: string;
   addOnIds: string[];
 };
@@ -64,6 +66,9 @@ function blank(value: string | null | undefined): boolean {
   return (value ?? "").trim() === "";
 }
 
+export const ADULTS_ONLY_MESSAGE =
+  "Registration is for adults only. Confirm that each person is 18 or older.";
+
 /** Decide whether a free registration can be taken, or the first reason it cannot. */
 export function planRegistration(
   input: RegistrationPlanInput,
@@ -81,6 +86,9 @@ export function planRegistration(
   const guardianConsent = options?.guardianConsent === true;
   if (attendees.some((person) => person.under18) && !guardianConsent) {
     return { ok: false, error: "Registration for students under 18 is not open yet." };
+  }
+  if (!guardianConsent && attendees.some((person) => person.adultConfirmed !== true)) {
+    return { ok: false, error: ADULTS_ONLY_MESSAGE };
   }
 
   const tickets = new Map(catalog.tickets.map((ticket) => [ticket.id, ticket]));

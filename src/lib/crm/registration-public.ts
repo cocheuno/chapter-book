@@ -410,6 +410,12 @@ async function latestAgreements(sql: Sql, chapterId: string, eventId: string) {
   );
 }
 
+/** The guardian text that opens this event to minors. A text that was cleared counts as none. */
+async function openGuardianText(sql: Sql, chapterId: string, eventId: string) {
+  const text = await latestGuardianText(sql, chapterId, eventId);
+  return text?.html.trim() ? text : null;
+}
+
 function registerPayload(
   event: RegistrationEvent,
   catalog: Awaited<ReturnType<typeof loadCatalog>>,
@@ -699,7 +705,7 @@ export const getRegisterPage = createServerFn({ method: "GET" })
     const [catalog, agreements, guardian] = await Promise.all([
       loadCatalog(sql, chapterId, event.eventId, now),
       latestAgreements(sql, chapterId, event.eventId),
-      latestGuardianText(sql, chapterId, event.eventId),
+      openGuardianText(sql, chapterId, event.eventId),
     ]);
     return registerPayload(event, catalog, agreements, guardian);
   });
@@ -717,7 +723,7 @@ export const getRegisterPreview = createServerFn({ method: "GET" })
     const [catalog, agreements, guardian] = await Promise.all([
       loadCatalog(sql, member.chapterId, event.eventId, now),
       latestAgreements(sql, member.chapterId, event.eventId),
-      latestGuardianText(sql, member.chapterId, event.eventId),
+      openGuardianText(sql, member.chapterId, event.eventId),
     ]);
     return registerPayload(event, catalog, agreements, guardian);
   });
@@ -767,7 +773,7 @@ export const createRegistration = createServerFn({ method: "POST" })
     const [catalog, agreements, guardianText] = await Promise.all([
       loadCatalog(sql, chapterId, event.eventId, now),
       latestAgreements(sql, chapterId, event.eventId),
-      latestGuardianText(sql, chapterId, event.eventId),
+      openGuardianText(sql, chapterId, event.eventId),
     ]);
     const staleText = shownTextMismatch({
       currentAgreementIds: agreements.map((row) => row.id),
@@ -788,6 +794,7 @@ export const createRegistration = createServerFn({ method: "POST" })
           familyName: person.familyName,
           email: person.email,
           under18: person.under18,
+          adultConfirmed: person.adultConfirmed,
           admissionId: person.admissionId,
           addOnIds: person.addOnIds,
         })),

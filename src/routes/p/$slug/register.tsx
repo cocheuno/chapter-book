@@ -17,7 +17,7 @@ import {
   type DietaryKey,
   type LodgingKey,
 } from "@/lib/payments/registration-details";
-import { MAX_ATTENDEES } from "@/lib/payments/registration-rules";
+import { ADULTS_ONLY_MESSAGE, MAX_ATTENDEES } from "@/lib/payments/registration-rules";
 import { manageTokenFromUrl } from "@/lib/payments/pay-return";
 import { rememberPayReturn } from "@/lib/payments/pay-return-browser";
 import { formatCents } from "@/lib/payments/pricing";
@@ -76,6 +76,7 @@ type AttendeeDraft = {
   admissionId: string;
   addOnIds: string[];
   under18: boolean;
+  adultConfirmed: boolean;
   consent: "now" | "later";
   guardianName: string;
   guardianPhone: string;
@@ -146,6 +147,7 @@ function emptyAttendee(key = "person-1"): AttendeeDraft {
     admissionId: "",
     addOnIds: [],
     under18: false,
+    adultConfirmed: false,
     consent: "now",
     guardianName: "",
     guardianPhone: "",
@@ -470,27 +472,43 @@ function PersonFields({
             );
           })}
         </fieldset>
-        <label className="flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-5"
-            checked={person.under18}
-            onChange={(event) => {
-              const under18 = event.target.checked;
-              if (under18) {
-                onChange({ under18: true });
-                return;
-              }
-              onChange({
-                under18: false,
-                consent: "now",
-                admissionId: admission?.for_minors ? "" : person.admissionId,
-                addOnIds: person.addOnIds.filter((id) => !tickets.find((ticket) => ticket.id === id)?.for_minors),
-              });
-            }}
-          />
-          Under 18
-        </label>
+        {guardianOpen ? (
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={person.under18}
+              onChange={(event) => {
+                const under18 = event.target.checked;
+                if (under18) {
+                  onChange({ under18: true });
+                  return;
+                }
+                onChange({
+                  under18: false,
+                  consent: "now",
+                  admissionId: admission?.for_minors ? "" : person.admissionId,
+                  addOnIds: person.addOnIds.filter((id) => !tickets.find((ticket) => ticket.id === id)?.for_minors),
+                });
+              }}
+            />
+            Under 18
+          </label>
+        ) : (
+          <div className="space-y-1">
+            <p className="text-sm text-ink-soft">Registration is for adults only.</p>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-5"
+                required
+                checked={person.adultConfirmed}
+                onChange={(event) => onChange({ adultConfirmed: event.target.checked })}
+              />
+              I confirm that this person is 18 or older
+            </label>
+          </div>
+        )}
         {person.under18 ? (
           guardianHtml ? (
             <GuardianFields person={person} html={guardianHtml} onChange={onChange} />
@@ -770,6 +788,10 @@ function RegisterPage() {
       setError("Registration for students under 18 is not open yet.");
       return;
     }
+    if (!guardianOpen && attendees.some((person) => !person.adultConfirmed)) {
+      setError(ADULTS_ONLY_MESSAGE);
+      return;
+    }
     for (const person of attendees) {
       const admission = page.tickets.find((ticket) => ticket.id === person.admissionId);
       const detailMessage = detailsErrors(
@@ -820,6 +842,7 @@ function RegisterPage() {
             familyName: person.familyName,
             ...(person.email.trim() ? { email: person.email.trim() } : {}),
             under18: person.under18,
+            ...(guardianOpen ? {} : { adultConfirmed: person.adultConfirmed }),
             admissionId: person.admissionId,
             addOnIds: person.addOnIds,
             ...(person.under18
