@@ -16,6 +16,7 @@ const attendeeInput = z.object({
   familyName: z.string().max(100),
   email: z.union([z.literal(""), z.string().trim().email().max(200)]).optional(),
   under18: z.boolean(),
+  adultConfirmed: z.boolean().optional(),
   admissionId: z.string().max(64),
   addOnIds: z.array(z.string().max(64)).max(20),
   badgeAffiliation: z.string().max(200).optional(),

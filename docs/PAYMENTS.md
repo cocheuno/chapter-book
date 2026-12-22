@@ -530,6 +530,7 @@ Never reveal on a public page whether an email is already in the book.
 
 ## Minors
 
+- An event with no guardian consent text is adults only. The form shows no "Under 18" box, each person needs a ticked "18 or older" confirmation, and the server refuses a registration without it. Saving a guardian consent text opens the event to minors, as below; clearing it closes the event to them again.
 - `for_minors` tickets, or "Under 18" ticked, require a guardian block:
   - guardian name, phone, and email
   - relationship

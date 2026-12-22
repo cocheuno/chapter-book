@@ -972,6 +972,12 @@ A Preview whose database is production's, or that cannot show it is a different 
 
 **Done when:** a typed guest is on the nametags; a ticked diet counts for its meal; the attendee export's first 15 columns are unchanged; a saved list exports everyone on it; roles and titles can be changed; closing the door and undoing it leaves every guest as before; an overdue task is never under "Due this week".
 
+### WP-105 Adults-only registration
+
+An event with no guardian consent text takes adults only. On the register form a required "18 or older" confirmation for each person replaces the "Under 18" box, and the server refuses a registration that lacks it. The confirmation is checked, not stored. A guardian text that was cleared counts as none. An event with a guardian consent text keeps the "Under 18" box and the guardian block. Registrations already made are not changed.
+
+**Done when:** without guardian text, the form and the server both refuse a person who is not confirmed; with guardian text, the form and the minors path work as before.
+
 ---
 
 ## Data quality and reach

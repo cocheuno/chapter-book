@@ -46,11 +46,12 @@ function ticket(over: Partial<CatalogTicket> & Pick<CatalogTicket, "id">): Catal
   };
 }
 
-function person(over: Partial<{ givenName: string; familyName: string; admissionId: string; addOnIds: string[]; under18: boolean }> = {}) {
+function person(over: Partial<{ givenName: string; familyName: string; admissionId: string; addOnIds: string[]; under18: boolean; adultConfirmed: boolean }> = {}) {
   return {
     givenName: "Ann",
     familyName: "Lee",
     under18: false,
+    adultConfirmed: true,
     admissionId: "general",
     addOnIds: [] as string[],
     ...over,
@@ -138,6 +139,40 @@ describe("planRegistration", () => {
       ok: false,
       error: "Registration for students under 18 is not open yet.",
     });
+  });
+
+  it("asks for the 18 or older confirmation for every person when the event has no guardian consent text", () => {
+    const catalog = { tickets: [ticket({ id: "general" })], parts: [] };
+    const refused = {
+      ok: false,
+      error: "Registration is for adults only. Confirm that each person is 18 or older.",
+    };
+    const without = { givenName: "Ben", familyName: "Lee", under18: false, admissionId: "general", addOnIds: [] };
+    assert.deepEqual(planRegistration({ attendees: [without] }, catalog, now), refused);
+    assert.deepEqual(
+      planRegistration({ attendees: [person(), person({ givenName: "Ben", adultConfirmed: false })] }, catalog, now),
+      refused,
+    );
+    assert.equal(planRegistration({ attendees: [person(), { ...without, adultConfirmed: true }] }, catalog, now).ok, true);
+  });
+
+  it("does not let the confirmation admit someone marked under 18", () => {
+    const plan = planRegistration(
+      { attendees: [person({ under18: true, adultConfirmed: true })] },
+      { tickets: [ticket({ id: "general" })], parts: [] },
+      now,
+    );
+    assert.equal(plan.ok, false);
+  });
+
+  it("does not ask for the confirmation when the event has guardian consent text", () => {
+    const plan = planRegistration(
+      { attendees: [person({ adultConfirmed: false })] },
+      { tickets: [ticket({ id: "general" })], parts: [] },
+      now,
+      { guardianConsent: true },
+    );
+    assert.equal(plan.ok, true);
   });
 
   it("accepts a student under 18 when guardian consent is on file for the event", () => {
