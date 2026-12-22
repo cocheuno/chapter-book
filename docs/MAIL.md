@@ -156,7 +156,7 @@ The Mail desk's typed-count confirmation stays. It then writes `broadcast` outbo
    - Amazon SES is cheapest but takes more setup.
 
    The `Mailer` interface keeps the choice swappable.
-3. **DNS in Cloudflare.** Send from a subdomain (for example `mail.scs-wisconsin-usa.org`) so bulk-mail reputation can't hurt the main mailbox. Add:
+3. **DNS, at the domain's DNS host.** Send from a subdomain (for example `mail.scs-wisconsin-usa.org`) so bulk-mail reputation can't hurt the main mailbox. Add:
    - **SPF**
    - **DKIM** (the provider gives you the records)
    - **DMARC**: start with `p=none` and reports, then move to `quarantine`
