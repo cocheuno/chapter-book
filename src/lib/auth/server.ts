@@ -47,7 +47,14 @@ import {
 import { dbSource, ensureDbReady, getPglite, getSql } from "../db";
 import { brokerSignInEnabled } from "./broker-rules";
 import { emailAndPasswordEnabled } from "./email-password";
-import { isHosted, trustedOriginsFor } from "./hosted-rules";
+import { isHosted, sessionCookieCacheEnabled, trustedOriginsFor } from "./hosted-rules";
+import {
+  SIGN_IN_LOCKED_CODE,
+  SIGN_IN_LOCKED_MESSAGE,
+  SIGN_IN_LOCK_FAILURES,
+  signInLocked,
+} from "./sign-in-lock-rules";
+import { clearSignInFailures, noteSignInLocked, readSignInLock, recordSignInFailure, signInLockKey } from "./sign-in-lock";
 import { purgeStaleSignInRows } from "./sign-in-purge";
 import { shouldPurgeStaleSignIns } from "./sign-in-purge-rules";
 import { markResetsUsed, storeResetToken } from "./reset-store.server";
@@ -212,9 +219,36 @@ async function purgeStaleSignInsIfDue(): Promise<void> {
  * for that email, unless the book is empty (the founder path).
  * A hosted `/sign-in/email` may also drop stale sign-in rows. That never changes this check.
  */
+function emailFromBody(body: unknown): string {
+  const rawEmail = body && typeof body === "object" && "email" in body ? body.email : "";
+  return typeof rawEmail === "string" ? rawEmail : "";
+}
+
 const inviteOnlySignUp = createAuthMiddleware(async (ctx) => {
   if (ctx.path === "/sign-in/email" && hosted) {
     await purgeStaleSignInsIfDue();
+    const email = emailFromBody(ctx.body);
+    if (email !== "") {
+      try {
+        const sql = await getSql();
+        const row = await readSignInLock(sql, signInLockKey(email));
+        if (
+          signInLocked({
+            count: row?.count ?? 0,
+            windowStart: row?.windowStart ?? null,
+            now: new Date(),
+          })
+        ) {
+          throw new APIError("TOO_MANY_REQUESTS", {
+            message: SIGN_IN_LOCKED_MESSAGE,
+            code: SIGN_IN_LOCKED_CODE,
+          });
+        }
+      } catch (err) {
+        if (err instanceof APIError) throw err;
+        console.warn("Could not read the sign-in lock.");
+      }
+    }
   }
   if (ctx.path !== "/sign-up/email") return;
   const rawEmail =
@@ -255,6 +289,28 @@ const inviteOnlySignUp = createAuthMiddleware(async (ctx) => {
   }
 });
 
+/** Count a wrong password, and clear the count when the password is accepted. A bookkeeping failure never changes the answer. */
+const signInLockAfter = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/sign-in/email" || !hosted) return;
+  const email = emailFromBody(ctx.body);
+  if (email === "") return;
+  try {
+    const sql = await getSql();
+    const key = signInLockKey(email);
+    const returned = ctx.context.returned;
+    if (returned instanceof APIError) {
+      if (returned.statusCode === 401) {
+        const count = await recordSignInFailure(sql, key);
+        if (count === SIGN_IN_LOCK_FAILURES) await noteSignInLocked(sql, email);
+      }
+      return;
+    }
+    await clearSignInFailures(sql, key);
+  } catch {
+    console.warn("Could not record the sign-in result.");
+  }
+});
+
 export const auth = betterAuth({
   baseURL,
   // Deployed apps inject BETTER_AUTH_SECRET. Preview: process-stable secret on
@@ -287,11 +343,8 @@ export const auth = betterAuth({
     },
   },
 
-  // Cache the session in the short-lived signed `session_data` cookie so reads
-  // (incl. the client's `/get-session`) skip the DB — this shrinks the "loading"
-  // window and reduces auth flicker. See the `auth` skill for the full
-  // flicker-prevention guidance (gate on `isPending`; SSR the session).
-  session: { cookieCache: { enabled: true, maxAge: 300 } },
+  // On a hosted deployment every session read goes to the database.
+  session: { cookieCache: { enabled: sessionCookieCacheEnabled(hosted), maxAge: 300 } },
 
   // Local email/password — toggled only via `./email-password` (not a plugin).
   ...(emailAndPasswordEnabled
@@ -299,7 +352,15 @@ export const auth = betterAuth({
         emailAndPassword: {
           enabled: true,
           sendResetPassword: async ({ user, token }) => storeResetToken(user.id, token),
-          onPasswordReset: async ({ user }) => markResetsUsed(user.id),
+          onPasswordReset: async ({ user }) => {
+            await markResetsUsed(user.id);
+            try {
+              const sql = await getSql();
+              await clearSignInFailures(sql, signInLockKey(user.email));
+            } catch {
+              console.warn("Could not clear the sign-in lock.");
+            }
+          },
           revokeSessionsOnPasswordReset: true,
           resetPasswordTokenExpiresIn: RESET_MINUTES * 60,
         },
@@ -323,6 +384,7 @@ export const auth = betterAuth({
 
   hooks: {
     before: inviteOnlySignUp,
+    after: signInLockAfter,
   },
 
   // `__Host-` prefixed cookies: the browser REFUSES any same-named cookie that

@@ -42,7 +42,7 @@ export const getLoginState = createServerFn({ method: "GET" }).handler(async () 
 
 /** Public peek of an invite link — email and role only. */
 export const peekInvite = createServerFn({ method: "GET" })
-  .validator((token: string) => token.trim())
+  .validator((token: unknown) => (typeof token === "string" ? token.trim().slice(0, 200) : ""))
   .handler(async ({ data: token }) => {
     if (!token) return { ok: false as const, reason: "missing" };
     const sql = await getSql();

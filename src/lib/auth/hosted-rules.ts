@@ -7,6 +7,11 @@ export function isHosted(input: { vercelEnv?: string; betterAuthUrl?: string }):
   return (input.vercelEnv ?? "").trim() !== "" || (input.betterAuthUrl ?? "").trim() !== "";
 }
 
+/** A hosted deployment reads every session from the database. Local and preview keep the cookie cache. */
+export function sessionCookieCacheEnabled(hosted: boolean): boolean {
+  return !hosted;
+}
+
 /**
  * Whether an admin must set up two-step sign-in before using the book.
  * `on` and `off` win. Any other flag is required only on production.

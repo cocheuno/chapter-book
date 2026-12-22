@@ -265,11 +265,19 @@ test("migrate clears preview sessions after the nothing-to-do return", () => {
   assert.match(source, /DELETE FROM "twoFactor"/);
   assert.match(source, /DELETE FROM "rateLimit"/);
   assert.match(source, /UPDATE "user" SET "twoFactorEnabled" = false/);
+  assert.match(
+    source,
+    /UPDATE mail_outbox SET text_body = '\[removed in preview copy\]', html_body = NULL WHERE text_body <> '\[removed in preview copy\]' OR html_body IS NOT NULL/,
+  );
+  assert.match(source, /mail_outbox \$\{mail\.rowCount \?\? 0\}/);
   const scrubFn = source.indexOf("async function clearPreviewSignIns");
   const factors = source.indexOf('DELETE FROM "twoFactor"', scrubFn);
+  const mail = source.indexOf("UPDATE mail_outbox", scrubFn);
   const commit = source.indexOf('await client.query("COMMIT")', factors);
   assert.ok(scrubFn > 0);
   assert.ok(factors > scrubFn);
-  assert.ok(commit > factors);
+  assert.ok(mail > factors);
+  assert.ok(commit > mail);
+  assert.equal(source.slice(scrubFn, commit).includes('"account"'), false);
   assert.equal(source.includes("shouldScrubPreviewSessions"), true);
 });

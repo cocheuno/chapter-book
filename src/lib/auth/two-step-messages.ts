@@ -1,3 +1,5 @@
+import { SIGN_IN_LOCKED_CODE, SIGN_IN_LOCKED_MESSAGE } from "./sign-in-lock-rules.ts";
+
 export const SIGN_IN_LIMIT_MESSAGE = "Too many attempts. Wait a minute and try again.";
 export const WRONG_CODE_MESSAGE = "That code is not right. Try again.";
 export const LOCKED_CODE_MESSAGE = "Too many wrong codes. Wait a few minutes and try again.";
@@ -18,6 +20,7 @@ function statusOf(error: AuthFailure | null | undefined): number | undefined {
 
 /** Fixed sentence for a refused email sign-in. A 429 is the sign-in limit. */
 export function signInErrorMessage(error: AuthFailure | null | undefined, fallback = "Could not sign in"): string {
+  if (error?.code === SIGN_IN_LOCKED_CODE) return SIGN_IN_LOCKED_MESSAGE;
   if (statusOf(error) === 429) return SIGN_IN_LIMIT_MESSAGE;
   return error?.message || fallback;
 }

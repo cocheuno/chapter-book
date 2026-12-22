@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { personForRole, seesContactDetails, VIEWER_HIDDEN_PERSON_FIELDS } from "./viewer-rules.ts";
+import {
+  organizationForRole,
+  personForRole,
+  seesContactDetails,
+  VIEWER_HIDDEN_PERSON_FIELDS,
+} from "./viewer-rules.ts";
 
 const row = {
   display_name: "Ada Example",
@@ -64,6 +69,32 @@ describe("personForRole", () => {
     assert.equal(seen.display_name, "Ada Example");
     assert.equal(seen.city, "Madison");
     assert.equal(seen.status, "active");
+  });
+});
+
+describe("organizationForRole", () => {
+  const org = { name: "Parish Hall", notes: "door code", parking_notes: "lot B" };
+
+  it("returns the same object for an admin or an editor", () => {
+    assert.equal(organizationForRole("admin", org), org);
+    assert.equal(organizationForRole("editor", org), org);
+    assert.equal(organizationForRole("editor", org).notes, "door code");
+  });
+
+  it("nulls notes for a viewer and leaves the other notes", () => {
+    const seen = organizationForRole("viewer", org);
+    assert.notEqual(seen, org);
+    assert.equal(seen.notes, null);
+    assert.equal(seen.name, "Parish Hall");
+    assert.equal(seen.parking_notes, "lot B");
+    assert.equal(org.notes, "door code");
+  });
+
+  it("leaves a row without notes unchanged", () => {
+    const sparse = { name: "Parish Hall", city: "Madison" };
+    const seen = organizationForRole("viewer", sparse);
+    assert.deepEqual(seen, sparse);
+    assert.equal(Object.hasOwn(seen, "notes"), false);
   });
 });
 

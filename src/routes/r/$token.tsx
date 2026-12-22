@@ -3,6 +3,7 @@ import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { mintConsentLink } from "@/lib/crm/consent";
+import { publicErrorText } from "@/lib/crm/public-error";
 import { getManagePage } from "@/lib/crm/registration-public";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { paidSearch } from "@/lib/payments/pay-return";
@@ -120,7 +121,7 @@ function ManageRegistration() {
                           setLinks((current) => ({ ...current, [person.id]: url }));
                         })
                         .catch((err) => {
-                          setLinkError(err instanceof Error ? err.message : "Could not make a consent link.");
+                          setLinkError(publicErrorText(err, "Could not make a consent link."));
                         });
                     }}
                   >

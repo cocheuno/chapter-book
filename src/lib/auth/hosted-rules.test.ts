@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isHosted, trustedOriginsFor, twoFactorRequired } from "./hosted-rules.ts";
+import { isHosted, sessionCookieCacheEnabled, trustedOriginsFor, twoFactorRequired } from "./hosted-rules.ts";
 
 const localDevOrigins = ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"];
 const previewAllowedHosts = ["*.preview.example"];
@@ -17,6 +17,13 @@ describe("isHosted", () => {
     assert.equal(isHosted({ vercelEnv: "production" }), true);
     assert.equal(isHosted({ betterAuthUrl: "https://chapter.example" }), true);
     assert.equal(isHosted({ vercelEnv: "preview", betterAuthUrl: "https://chapter.example" }), true);
+  });
+});
+
+describe("sessionCookieCacheEnabled", () => {
+  it("is off on a hosted deployment and on everywhere else", () => {
+    assert.equal(sessionCookieCacheEnabled(true), false);
+    assert.equal(sessionCookieCacheEnabled(false), true);
   });
 });
 

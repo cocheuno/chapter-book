@@ -3,6 +3,7 @@ import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { getConsentPage, submitConsent } from "@/lib/crm/consent";
+import { publicErrorText } from "@/lib/crm/public-error";
 import { guardianConsentErrors } from "@/lib/payments/consent-rules";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -147,7 +148,7 @@ function ConsentPage() {
       });
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "This consent link is no longer valid.");
+      setError(publicErrorText(err, "This consent link is no longer valid."));
       if (page.valid && page.turnstileSiteKey) {
         setTurnstileToken("");
         const widgetId = widgetIdRef.current;

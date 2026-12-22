@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { SIGN_IN_LOCKED_CODE, SIGN_IN_LOCKED_MESSAGE } from "./sign-in-lock-rules.ts";
 import {
   LOCKED_CODE_MESSAGE,
   SIGN_IN_LIMIT_MESSAGE,
@@ -9,6 +10,13 @@ import {
 } from "./two-step-messages.ts";
 
 describe("signInErrorMessage", () => {
+  it("uses the account-lock sentence before the per-minute limit", () => {
+    assert.equal(
+      signInErrorMessage({ status: 429, code: SIGN_IN_LOCKED_CODE, message: "Too many requests." }),
+      SIGN_IN_LOCKED_MESSAGE,
+    );
+  });
+
   it("uses the fixed sentence for a 429", () => {
     assert.equal(signInErrorMessage({ status: 429, message: "Too many requests. Please try again later." }), SIGN_IN_LIMIT_MESSAGE);
     assert.equal(signInErrorMessage({ statusCode: 429 }), SIGN_IN_LIMIT_MESSAGE);
