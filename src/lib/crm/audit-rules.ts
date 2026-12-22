@@ -51,6 +51,13 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   door_reopened: { label: "Door reopened", group: "registration" },
   export: { label: "Export", group: "exports" },
   mailing_sent: { label: "Mail sent", group: "mail" },
+  mail_released: { label: "Held mail released", group: "mail" },
+  mail_discarded: { label: "Held mail discarded", group: "mail" },
+  mail_retried: { label: "Mail tried again", group: "mail" },
+  mail_test_sent: { label: "Test message sent", group: "mail" },
+  mail_bounced: { label: "Mail bounced", group: "mail" },
+  mail_failed: { label: "Mail failed", group: "mail" },
+  mail_complaint: { label: "Mail marked as spam", group: "mail" },
   chapter_saved: { label: "Chapter saved", group: "chapter" },
   list_item_removed: { label: "List item removed", group: "chapter" },
   person_merged: { label: "People merged", group: "people" },
@@ -123,6 +130,9 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
       return changedLine(row);
     case "export":
       return `${Number(row.rows ?? 0)} rows`;
+    case "mail_released":
+    case "mail_discarded":
+      return `${Number(row.count ?? 0)} messages`;
     case "mailing_sent":
       return `${Number(row.recipients ?? 0)} recipients, ${Number(row.skipped ?? 0)} skipped`;
     case "operator_invited":

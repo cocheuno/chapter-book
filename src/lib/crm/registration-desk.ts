@@ -17,7 +17,8 @@ import {
   type ReviewField,
 } from "@/lib/payments/person-sync";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
-import { paymentReceivedSubject, paymentReceivedText } from "@/lib/payments/confirmation-text";
+import { newMailStatus, sendSoon } from "@/lib/mail/outbox";
+import { pageUrlFromConfirmation, paymentReceivedSubject, paymentReceivedText } from "@/lib/payments/confirmation-text";
 import {
   amountMismatch,
   parseStripePaymentId,
@@ -219,12 +220,6 @@ async function reopenExpiredRegistration(
         and guest_status is distinct from 'attended'
     `;
   }
-  await sql`
-    update mail_outbox set status = 'held'
-    where chapter_id = ${input.chapterId}
-      and registration_id = ${input.registrationId}
-      and status = 'cancelled'
-  `;
   let overCapacity = false;
   for (const partId of touched) {
     const rows = await sql<{ capacity: number | string | null; taken: number | string }>`
@@ -296,10 +291,12 @@ async function cancelOpenAttendees(sql: Sql, chapterId: string, eventId: string,
   return cancelled;
 }
 
+/** Mail that has not gone out yet is no longer true once the registration changes. */
 async function cancelHeldMail(sql: Sql, chapterId: string, registrationId: string) {
   await sql`
-    update mail_outbox set status = 'cancelled'
-    where chapter_id = ${chapterId} and registration_id = ${registrationId} and status = 'held'
+    update mail_outbox set status = 'cancelled', send_after = null
+    where chapter_id = ${chapterId} and registration_id = ${registrationId}
+      and status in ('held', 'queued', 'sending', 'failed')
     returning id
   `;
 }
@@ -518,7 +515,7 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
       join registrations r on r.id = m.registration_id and r.chapter_id = m.chapter_id
       where m.chapter_id = ${member.chapterId}
         and r.event_id = ${eventId}
-        and m.template_key = 'registration_confirmation'
+        and m.template_key in ('registration_confirmation', 'registration_paid')
       order by m.registration_id, m.created_at desc, m.id desc
     `;
     const confirmation = new Map(mailRows.map((row) => [row.registration_id, row.status]));
@@ -878,7 +875,8 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
     if (method === "stripe" && !stripePayment) throw new Error("Enter the Stripe payment ID (it starts with pi_).");
     const note = data.note?.trim() ? data.note.trim() : null;
     const checkNumber = method === "check" ? (data.checkNumber ?? "").trim() : null;
-    return withTransaction(async (tx) => {
+    const paidMailId = nid();
+    const saved = await withTransaction(async (tx) => {
       const event = await tx<{ id: string }>`
         select id from events where id = ${data.eventId} and chapter_id = ${member.chapterId} for update
       `;
@@ -992,6 +990,14 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
         where registration_id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
         order by given_name, family_name, id
       `;
+      const confirmations = await tx<{ text_body: string }>`
+        select text_body from mail_outbox
+        where chapter_id = ${member.chapterId} and registration_id = ${current.id}
+          and template_key = 'registration_confirmation'
+        order by created_at desc, id desc
+        limit 1
+      `;
+      await cancelHeldMail(tx, member.chapterId, current.id);
       if (eventRow) {
         const eventZone = (eventRow.timezone ?? "").trim() || (eventRow.chapter_timezone ?? "").trim();
         await tx`
@@ -999,7 +1005,7 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
             id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
             subject, text_body, status
           ) values (
-            ${nid()}, ${member.chapterId}, ${"transactional"}, ${"registration_paid"},
+            ${paidMailId}, ${member.chapterId}, ${"transactional"}, ${"registration_paid"},
             ${current.purchaser_email}, ${current.purchaser_name}, ${current.purchaser_person_id}, ${current.id},
             ${paymentReceivedSubject(eventRow.title)},
             ${paymentReceivedText({
@@ -1016,8 +1022,9 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
               }),
               location: eventRow.location,
               contactLine: eventRow.contact_line,
+              pageUrl: pageUrlFromConfirmation(confirmations[0]?.text_body),
             })},
-            ${"held"}
+            ${newMailStatus()}
           )
         `;
       }
@@ -1040,6 +1047,8 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
       });
       return { ok: true as const };
     });
+    await sendSoon(paidMailId);
+    return saved;
   });
 
 export const clearRegistrationReview = createServerFn({ method: "POST" })
@@ -1375,12 +1384,15 @@ export const getConfirmationEmail = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
     const sql = await getSql();
-    const registrations = await sql<{ id: string; code: string }>`
-      select id, code from registrations
+    const registrations = await sql<{ id: string; code: string; status: string }>`
+      select id, code, status from registrations
       where id = ${data.registrationId} and chapter_id = ${member.chapterId} and event_id = ${data.eventId}
     `;
     const registration = registrations[0];
     if (!registration) throw new Error("Registration not found.");
+    if (registration.status === "refunded" || registration.status === "cancelled") {
+      throw new Error(`This registration was ${registration.status}, so its confirmation is no longer true.`);
+    }
     const rows = await sql<{ to_address: string; subject: string; text_body: string; status: string }>`
       select to_address, subject, text_body, status
       from mail_outbox

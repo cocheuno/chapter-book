@@ -21,6 +21,7 @@ import { findPersonByEmail } from "./person-emails";
 import { hashInviteToken, ipKey, newInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { guardianConsentErrors, type GuardianConsentInput } from "@/lib/payments/consent-rules";
+import { mailSwitchNow, newMailStatus, sendSoon } from "@/lib/mail/outbox";
 import { confirmationSubject, confirmationText } from "@/lib/payments/confirmation-text";
 import { paidRegistrationError, payLinkVisible, payUrl, paymentLinkError } from "@/lib/payments/payment-link-rules";
 import {
@@ -836,6 +837,7 @@ export const createRegistration = createServerFn({ method: "POST" })
 
     const titles = new Map(catalog.parts.map((part) => [part.id, part.title]));
     try {
+      const confirmationId = nid();
       const created = await withTransaction(async (tx) => {
         const locked = await tx<{ id: string }>`
           select id from events where id = ${event.eventId} and chapter_id = ${chapterId} for update
@@ -1163,7 +1165,7 @@ export const createRegistration = createServerFn({ method: "POST" })
             id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
             subject, text_body, status
           ) values (
-            ${nid()}, ${chapterId}, ${"transactional"}, ${"registration_confirmation"},
+            ${confirmationId}, ${chapterId}, ${"transactional"}, ${"registration_confirmation"},
             ${purchaserEmail}, ${purchaserName}, ${purchaser.id}, ${registrationId},
             ${confirmationSubject(registrationStatus, event.title)},
             ${confirmationText({
@@ -1180,7 +1182,7 @@ export const createRegistration = createServerFn({ method: "POST" })
               payUrl: payLink || null,
               holdUntil: holdLabel,
             })},
-            ${"held"}
+            ${newMailStatus()}
           )
         `;
         await recordAudit(tx, {
@@ -1207,7 +1209,8 @@ export const createRegistration = createServerFn({ method: "POST" })
         };
       });
       await recordThrottleHit(sql, `register-ok:${ipKey(ip)}`);
-      return created;
+      await sendSoon(confirmationId);
+      return { ...created, ...(mailSwitchNow().on ? { emailing: true as const } : {}) };
     } catch (err) {
       if (err instanceof Error && keepRegistrationError(err.message)) throw err;
       throw new Error("Registration could not be completed. Please try again.");

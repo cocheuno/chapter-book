@@ -175,6 +175,9 @@ export default defineConfig(({ command, isPreview }) => ({
             // manifest + head-tag middleware). Nitro v3 defaults serverDir to
             // false, so removing this silently unwires /?install=1 on deploys.
             serverDir: "./server",
+            // Sends mail that is still waiting. The host's free plan allows one run
+            // a day; a new message is also tried as soon as it is saved.
+            vercel: { config: { version: 3, crons: [{ path: "/api/mail/drain", schedule: "0 13 * * *" }] } },
           }),
         ]
       : []),

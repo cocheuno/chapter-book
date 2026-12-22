@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   confirmationSubject,
   confirmationText,
+  pageUrlFromConfirmation,
   paymentReceivedSubject,
   paymentReceivedText,
 } from "./confirmation-text.ts";
@@ -110,5 +111,16 @@ describe("paymentReceivedText", () => {
     );
     assert.equal(text.includes("https://example.org/r/token"), false);
     assert.equal(paymentReceivedSubject(shared.eventTitle), "Payment received: Spring Gathering");
+  });
+
+  it("carries the registration page when the stored confirmation has it", () => {
+    const pageUrl = pageUrlFromConfirmation(confirmationText({ ...shared, status: "pending" }));
+    assert.equal(pageUrl, shared.pageUrl);
+    const text = paymentReceivedText({ ...shared, amountCents: 2500, pageUrl });
+    assert.equal(text.includes("Your registration page: https://example.org/r/token"), true);
+    assert.equal(text.includes("first message"), false);
+    assert.equal(pageUrlFromConfirmation(confirmationText({ ...shared, status: "free", pageUrl: "/r/token" })), null);
+    assert.equal(pageUrlFromConfirmation("[removed in preview copy]"), null);
+    assert.equal(pageUrlFromConfirmation(null), null);
   });
 });

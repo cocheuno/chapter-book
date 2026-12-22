@@ -35,6 +35,8 @@ import { Route as SchoolsSchoolIdRouteImport } from './routes/schools/$schoolId'
 import { Route as SiteIndexRouteImport } from './routes/site/index'
 import { Route as WebsiteIndexRouteImport } from './routes/website/index'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiMailDrainRouteImport } from './routes/api/mail/drain'
+import { Route as ApiMailEventsRouteImport } from './routes/api/mail/events'
 import { Route as ApiSiteImageIdRouteImport } from './routes/api/site-image/$id'
 import { Route as EventsEventIdIndexRouteImport } from './routes/events/$eventId/index'
 import { Route as EventsEventIdCheckInRouteImport } from './routes/events/$eventId/check-in'
@@ -178,6 +180,16 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMailDrainRoute = ApiMailDrainRouteImport.update({
+  id: '/api/mail/drain',
+  path: '/api/mail/drain',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMailEventsRoute = ApiMailEventsRouteImport.update({
+  id: '/api/mail/events',
+  path: '/api/mail/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSiteImageIdRoute = ApiSiteImageIdRouteImport.update({
   id: '/api/site-image/$id',
   path: '/api/site-image/$id',
@@ -268,6 +280,8 @@ export interface FileRoutesByFullPath {
   '/site/': typeof SiteIndexRoute
   '/website/': typeof WebsiteIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/mail/drain': typeof ApiMailDrainRoute
+  '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
@@ -307,6 +321,8 @@ export interface FileRoutesByTo {
   '/site': typeof SiteIndexRoute
   '/website': typeof WebsiteIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/mail/drain': typeof ApiMailDrainRoute
+  '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
@@ -348,6 +364,8 @@ export interface FileRoutesById {
   '/site/': typeof SiteIndexRoute
   '/website/': typeof WebsiteIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/mail/drain': typeof ApiMailDrainRoute
+  '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
@@ -390,6 +408,8 @@ export interface FileRouteTypes {
     | '/site/'
     | '/website/'
     | '/api/auth/$'
+    | '/api/mail/drain'
+    | '/api/mail/events'
     | '/api/site-image/$id'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
@@ -429,6 +449,8 @@ export interface FileRouteTypes {
     | '/site'
     | '/website'
     | '/api/auth/$'
+    | '/api/mail/drain'
+    | '/api/mail/events'
     | '/api/site-image/$id'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
@@ -469,6 +491,8 @@ export interface FileRouteTypes {
     | '/site/'
     | '/website/'
     | '/api/auth/$'
+    | '/api/mail/drain'
+    | '/api/mail/events'
     | '/api/site-image/$id'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
@@ -510,6 +534,8 @@ export interface RootRouteChildren {
   SiteIndexRoute: typeof SiteIndexRoute
   WebsiteIndexRoute: typeof WebsiteIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiMailDrainRoute: typeof ApiMailDrainRoute
+  ApiMailEventsRoute: typeof ApiMailEventsRoute
   ApiSiteImageIdRoute: typeof ApiSiteImageIdRoute
   EventsEventIdCheckInRoute: typeof EventsEventIdCheckInRoute
   EventsEventIdInvitesRoute: typeof EventsEventIdInvitesRoute
@@ -703,6 +729,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mail/drain': {
+      id: '/api/mail/drain'
+      path: '/api/mail/drain'
+      fullPath: '/api/mail/drain'
+      preLoaderRoute: typeof ApiMailDrainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mail/events': {
+      id: '/api/mail/events'
+      path: '/api/mail/events'
+      fullPath: '/api/mail/events'
+      preLoaderRoute: typeof ApiMailEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/site-image/$id': {
       id: '/api/site-image/$id'
       path: '/api/site-image/$id'
@@ -835,6 +875,8 @@ const rootRouteChildren: RootRouteChildren = {
   SiteIndexRoute: SiteIndexRoute,
   WebsiteIndexRoute: WebsiteIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiMailDrainRoute: ApiMailDrainRoute,
+  ApiMailEventsRoute: ApiMailEventsRoute,
   ApiSiteImageIdRoute: ApiSiteImageIdRoute,
   EventsEventIdCheckInRoute: EventsEventIdCheckInRoute,
   EventsEventIdInvitesRoute: EventsEventIdInvitesRoute,

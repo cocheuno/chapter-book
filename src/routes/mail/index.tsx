@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Gated } from "@/components/gate";
+import { MailOutbox } from "@/components/mail-outbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listMail, setTemplateGreeting } from "@/lib/crm/actions";
@@ -38,8 +39,9 @@ function MailInner() {
           <Button>New letter</Button>
         </a>
       </div>
+      <MailOutbox />
       <section>
-        <h2 className="mb-2 font-display text-xl">Recorded (not emailed)</h2>
+        <h2 className="mb-2 font-display text-xl">Letters recorded (not emailed)</h2>
         {data.mailings.length === 0 && <p className="text-muted">No letters yet. Start from a Gold Mass template.</p>}
         <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {data.mailings.map((m) => (
@@ -47,7 +49,7 @@ function MailInner() {
               <Link to="/mail/$mailingId" params={{ mailingId: m.id }} className="block px-4 py-3 hover:bg-paper-2">
                 <span className="font-medium">{m.subject_snapshot || "(no subject)"}</span>
                 <span className="ml-2 text-sm text-muted">
-                  {m.audience_count ?? 0} · Recorded — mail is not switched on, nothing was emailed.
+                  {m.audience_count ?? 0} · Recorded, nothing was emailed.
                   {m.event_title ? ` · ${m.event_title}` : ""}
                 </span>
               </Link>
