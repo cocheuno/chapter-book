@@ -10,13 +10,9 @@ import {
   DIETARY_TAG_KEYS,
   DIETARY_TAGS,
   HOUSING_INFO_LABEL,
-  LODGING,
-  LODGING_KEYS,
   TITLES,
   detailsErrors,
-  nightOptions,
   type DietaryKey,
-  type LodgingKey,
 } from "@/lib/payments/registration-details";
 import { ADULTS_ONLY_MESSAGE, MAX_ATTENDEES } from "@/lib/payments/registration-rules";
 import { manageTokenFromUrl } from "@/lib/payments/pay-return";
@@ -66,10 +62,6 @@ type AttendeeDraft = {
   state: string;
   dietaryTags: DietaryKey[];
   dietary: string;
-  lodging: "" | LodgingKey;
-  nights: string[];
-  roomShare: boolean;
-  roommate: string;
   parking: boolean;
   accessibility: string;
   notes: string;
@@ -138,10 +130,6 @@ function emptyAttendee(key = "person-1"): AttendeeDraft {
     state: "",
     dietaryTags: [],
     dietary: "",
-    lodging: "",
-    nights: [],
-    roomShare: false,
-    roommate: "",
     parking: false,
     accessibility: "",
     notes: "",
@@ -340,8 +328,6 @@ function PersonFields({
   tickets,
   guardianOpen,
   guardianHtml,
-  housingInfo,
-  nights,
   onChange,
 }: {
   person: AttendeeDraft;
@@ -350,14 +336,11 @@ function PersonFields({
   tickets: Ticket[];
   guardianOpen: boolean;
   guardianHtml: string | null;
-  housingInfo: string | null;
-  nights: string[];
   onChange: (patch: Partial<AttendeeDraft>) => void;
 }) {
   const admission = admissions.find((ticket) => ticket.id === person.admissionId);
   const affiliationLabel = admission?.affiliation_prompt?.trim() || "Affiliation";
   const affiliationRequired = Boolean(admission?.affiliation_prompt?.trim());
-  const askNights = person.lodging === "hotel_block" || person.lodging === "need_help";
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -593,7 +576,6 @@ function PersonFields({
 
       <div className="space-y-3">
         <SectionHeading>Housing</SectionHeading>
-        {housingInfo?.trim() ? <PublicCopy text={housingInfo} className="text-sm text-ink-soft" /> : null}
         <label className="flex min-h-11 items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -603,70 +585,6 @@ function PersonFields({
           />
           {HOUSING_INFO_LABEL}
         </label>
-        {housingInfo?.trim() ? (
-          <>
-            <fieldset className="space-y-2">
-              <legend className="sr-only">Lodging</legend>
-              {LODGING_KEYS.map((key) => (
-                <label key={key} className="flex min-h-11 items-start gap-2 text-sm">
-                  <input
-                    type="radio"
-                    className="mt-1 size-5"
-                    name={`lodging-${person.key}`}
-                    checked={person.lodging === key}
-                    required
-                    onChange={() =>
-                      onChange({
-                        lodging: key,
-                        ...(key === "hotel_block" || key === "need_help" ? {} : { nights: [] }),
-                      })
-                    }
-                  />
-                  {LODGING[key]}
-                </label>
-              ))}
-            </fieldset>
-            {askNights && nights.length ? (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium text-ink-soft">Nights</legend>
-                {nights.map((night) => {
-                  const checked = person.nights.includes(night);
-                  return (
-                    <label key={night} className="flex min-h-11 items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-1 size-5"
-                        checked={checked}
-                        onChange={() =>
-                          onChange({
-                            nights: checked ? person.nights.filter((item) => item !== night) : [...person.nights, night],
-                          })
-                        }
-                      />
-                      {night}
-                    </label>
-                  );
-                })}
-              </fieldset>
-            ) : null}
-            <label className="flex min-h-11 items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1 size-5"
-                checked={person.roomShare}
-                onChange={(event) => onChange({ roomShare: event.target.checked })}
-              />
-              I'm willing to share a room
-            </label>
-            <Field label="Roommate's name (optional)">
-              <Input
-                value={person.roommate}
-                maxLength={120}
-                onChange={(event) => onChange({ roommate: event.target.value })}
-              />
-            </Field>
-          </>
-        ) : null}
       </div>
 
       <div className="space-y-3">
@@ -810,9 +728,8 @@ function RegisterPage() {
     for (const person of attendees) {
       const admission = page.tickets.find((ticket) => ticket.id === person.admissionId);
       const detailMessage = detailsErrors(
-        { lodging: person.lodging, refundAcknowledged: person.refundAcknowledged },
+        { refundAcknowledged: person.refundAcknowledged },
         {
-          housingAsked: Boolean(page.housing_info?.trim()),
           refundPolicyShown: Boolean(page.refund_policy?.trim()),
           paid: Boolean(admission && admission.price_cents > 0),
           affiliationPrompt: admission?.affiliation_prompt,
@@ -889,10 +806,9 @@ function RegisterPage() {
               city: person.city.trim(),
               state: person.state.trim(),
               dietaryTags: person.dietaryTags,
-              ...(person.lodging ? { lodging: person.lodging } : {}),
-              nights: person.nights,
-              roomShare: person.roomShare,
-              roommate: person.roommate.trim(),
+              nights: [],
+              roomShare: false,
+              roommate: "",
               parking: person.parking,
               notes: person.notes.trim(),
               refundAcknowledged: person.refundAcknowledged,
@@ -1074,8 +990,6 @@ function RegisterPage() {
                 tickets={page.tickets}
                 guardianOpen={guardianOpen}
                 guardianHtml={page.guardianConsent?.html ?? null}
-                housingInfo={page.housing_info}
-                nights={nightOptions(page.housing_nights)}
                 onChange={(patch) => updateAttendee(person.key, patch)}
               />
             </section>

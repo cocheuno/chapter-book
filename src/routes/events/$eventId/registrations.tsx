@@ -29,7 +29,13 @@ import { downloadCsv } from "@/lib/crm/download-csv";
 import { formatWhen } from "@/lib/crm/format";
 import { confirmationLabel } from "@/lib/mail/mail-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
-import { DIETARY_TAGS, LODGING, type DietaryKey, type LodgingKey } from "@/lib/payments/registration-details";
+import {
+  DIETARY_TAGS,
+  LODGING,
+  roomShareAnswer,
+  type DietaryKey,
+  type LodgingKey,
+} from "@/lib/payments/registration-details";
 import { formatCents } from "@/lib/payments/pricing";
 import {
   deskFilter,
@@ -602,7 +608,8 @@ function AttendeeDetails({ attendee }: { attendee: Exclude<Attendee, { needsCare
     lines.push(`${LODGING[details.lodging as LodgingKey]}${nights}`);
   }
   if (details) {
-    lines.push(`Room share: ${details.roomShare ? "Yes" : "No"}`);
+    const roomShare = roomShareAnswer(details);
+    if (roomShare) lines.push(`Room share: ${roomShare}`);
     if (details.roommate) lines.push(`Roommate: ${details.roommate}`);
     lines.push(`Parking: ${details.parking ? "Yes" : "No"}`);
   }

@@ -91,7 +91,6 @@ type RegistrationEvent = {
   intro: string | null;
   forSchools: string | null;
   manageMessage: string | null;
-  housingInfo: string | null;
   housingNights: string | null;
   refundPolicy: string | null;
   contactLine: string | null;
@@ -238,7 +237,6 @@ export async function findRegistrationEvent(
     intro: string | null;
     for_schools: string | null;
     manage_message: string | null;
-    housing_info: string | null;
     housing_nights: string | null;
     refund_policy: string | null;
     contact_line: string | null;
@@ -248,7 +246,7 @@ export async function findRegistrationEvent(
     select i.id as item_id, i.slug, i.when_label, i.location, i.kind, i.starts_on, i.published, i.theme,
            e.id as event_id, e.title, e.starts_at, e.timezone, c.timezone as chapter_timezone,
            coalesce(rp.use_book_registration, false) as use_book_registration,
-           rp.intro, rp.for_schools, rp.manage_message, rp.housing_info, rp.housing_nights, rp.refund_policy,
+           rp.intro, rp.for_schools, rp.manage_message, rp.housing_nights, rp.refund_policy,
            c.contact_line, s.public_title
     from site_items i
     join events e on e.public_item_id = i.id and e.chapter_id = i.chapter_id
@@ -282,7 +280,6 @@ export async function findRegistrationEvent(
     intro: row.intro,
     forSchools: row.for_schools,
     manageMessage: row.manage_message,
-    housingInfo: row.housing_info,
     housingNights: row.housing_nights,
     refundPolicy: row.refund_policy,
     contactLine: row.contact_line,
@@ -434,8 +431,6 @@ function registerPayload(
     },
     intro: event.intro,
     for_schools: event.forSchools,
-    housing_info: event.housingInfo,
-    housing_nights: event.housingNights,
     refund_policy: event.refundPolicy,
     tickets: catalog.pageTickets,
     parts: catalog.pageParts,
@@ -815,7 +810,6 @@ export const createRegistration = createServerFn({ method: "POST" })
     });
     if (paidError) throw new Error(paidError);
     const registrationStatus = plan.totalCents > 0 ? "pending" : "free";
-    const housingAsked = Boolean((event.housingInfo ?? "").trim());
     const refundPolicyShown = Boolean((event.refundPolicy ?? "").trim());
     const prepared = data.attendees.map((person) => {
       const admission = catalog.tickets.find((ticket) => ticket.id === person.admissionId);
@@ -824,7 +818,6 @@ export const createRegistration = createServerFn({ method: "POST" })
       );
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || "Check the form and try again.");
       const message = detailsErrors(parsed.data, {
-        housingAsked,
         refundPolicyShown,
         paid: (admission?.price_cents ?? 0) > 0,
         affiliationPrompt: admission?.affiliation_prompt,

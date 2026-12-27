@@ -981,7 +981,9 @@ An event with no guardian consent text takes adults only. On the register form a
 
 ### WP-106 Housing information request
 
-The register form has an optional box for each person: "Please send me housing and hotel information". The chapter sends that information by hand; the book sends nothing. The answer is kept with the person's other form answers (`housingInfo`), so there is no migration. The box shows whether or not the event has housing text. The lodging questions still show only when it does.
+The register form has an optional box for each person: "Please send me housing and hotel information". The chapter sends that information by hand; the book sends nothing. The answer is kept with the person's other form answers (`housingInfo`), so there is no migration. The box is the whole Housing section.
+
+The form no longer shows the event's housing text or asks about lodging, nights, room sharing, or a roommate, and Registration setup no longer has the Housing information and Housing nights boxes. Nothing stored is changed: the event's text stays in its columns, unused, and saving the setup page leaves it alone. Lodging answers given before still show on the desk and in the files. Room share is blank for a person who was not asked.
 
 On the Registrations desk, "Copy housing emails" copies the address of each active person who asked, or the purchaser's when that person gave no email. The attendee's card says "Wants housing information". The attendee and housing files gain a `wants_housing_info` column after their existing columns, and the housing file also gains `purchaser_email`. The cell is blank when no form answers were stored.
 
