@@ -72,8 +72,6 @@ type PageDraft = {
   intro: string;
   forSchools: string;
   manageMessage: string;
-  housingInfo: string;
-  housingNights: string;
   refundPolicy: string;
   holdHours: string;
 };
@@ -189,8 +187,6 @@ function RegistrationInner() {
     intro: "",
     forSchools: "",
     manageMessage: "",
-    housingInfo: "",
-    housingNights: "",
     refundPolicy: "",
     holdHours: "",
   });
@@ -215,8 +211,6 @@ function RegistrationInner() {
         intro: data.page.intro ?? "",
         forSchools: data.page.for_schools ?? "",
         manageMessage: data.page.manage_message ?? "",
-        housingInfo: data.page.housing_info ?? "",
-        housingNights: data.page.housing_nights ?? "",
         refundPolicy: data.page.refund_policy ?? "",
         holdHours: data.page.hold_hours == null ? "" : String(data.page.hold_hours),
       });
@@ -844,21 +838,6 @@ function RegistrationInner() {
           />
         </Field>
         <CopyPreview value={page.manageMessage} />
-        <Field label="Housing information">
-          <Textarea
-            value={page.housingInfo}
-            onChange={(event) => setPage({ ...page, housingInfo: event.target.value })}
-          />
-        </Field>
-        <p className="text-sm text-muted">Shown on the form. Start with &lt;section&gt; for HTML.</p>
-        <CopyPreview value={page.housingInfo} />
-        <Field label="Housing nights">
-          <Textarea
-            value={page.housingNights}
-            onChange={(event) => setPage({ ...page, housingNights: event.target.value })}
-          />
-        </Field>
-        <p className="text-sm text-muted">One night per line, for example Thursday, April 15. Up to 7.</p>
         <Field label="Refund policy">
           <Textarea
             value={page.refundPolicy}
@@ -894,8 +873,6 @@ function RegistrationInner() {
                   intro: page.intro,
                   forSchools: page.forSchools,
                   manageMessage: page.manageMessage,
-                  housingInfo: page.housingInfo,
-                  housingNights: page.housingNights,
                   refundPolicy: page.refundPolicy,
                   holdHours,
                 },

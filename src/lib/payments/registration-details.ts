@@ -25,6 +25,7 @@ export const DIETARY_TAGS: Record<DietaryKey, string> = {
   other: "Other (describe below)",
 };
 
+/** The form no longer asks about lodging. Answers given before stay readable on the desk and in the files. */
 export const LODGING_KEYS = ["none", "hotel_block", "need_help", "friends"] as const;
 
 export type LodgingKey = (typeof LODGING_KEYS)[number];
@@ -35,8 +36,6 @@ export const LODGING: Record<LodgingKey, string> = {
   need_help: "Please help me find lodging",
   friends: "Staying with family or friends",
 };
-
-export const LODGING_REQUIRED = "Choose whether you need lodging.";
 
 export const REFUND_REQUIRED = "Please confirm you have read the refund policy.";
 
@@ -60,6 +59,7 @@ const sharedDetails = {
   parking: z.boolean(),
   notes: z.string().max(500, "Keep notes to 500 characters or fewer."),
   refundAcknowledged: z.boolean(),
+  housingInfo: z.boolean().optional(),
 };
 
 function nightsField(allowed: ReadonlySet<string> | null) {
@@ -98,6 +98,7 @@ export type DetailsDraft = {
   parking: boolean;
   notes: string;
   refundAcknowledged: boolean;
+  housingInfo?: boolean;
 };
 
 export function blankDetails(): DetailsDraft {
@@ -143,9 +144,8 @@ export function nightOptions(housingNights: string | null | undefined): string[]
 }
 
 export function detailsErrors(
-  details: { lodging?: string | null; refundAcknowledged?: boolean },
+  details: { refundAcknowledged?: boolean },
   options: {
-    housingAsked: boolean;
     refundPolicyShown: boolean;
     paid: boolean;
     affiliationPrompt?: string | null;
@@ -153,7 +153,6 @@ export function detailsErrors(
   },
 ): string[] {
   const errors: string[] = [];
-  if (options.housingAsked && !(details.lodging ?? "").trim()) errors.push(LODGING_REQUIRED);
   if (options.paid && options.refundPolicyShown && details.refundAcknowledged !== true) {
     errors.push(REFUND_REQUIRED);
   }
@@ -233,6 +232,9 @@ export function readDetails(value: unknown): RegistrationDetails | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** On the form when the chapter will send housing and hotel information by hand. */
+export const HOUSING_INFO_LABEL = "Please send me housing and hotel information";
+
 /** Form answers added to the end of the attendee export. attendeeAnswerCells fills them in this order. */
 export const ATTENDEE_ANSWER_COLUMNS = [
   "title",
@@ -254,10 +256,17 @@ export const ATTENDEE_ANSWER_COLUMNS = [
   "emergency_phone",
   "heard_from",
   "news_opt_in",
+  "wants_housing_info",
 ] as const;
 
 function yesNo(value: boolean): string {
   return value ? "Yes" : "No";
+}
+
+/** Blank when the lodging questions were not on the form. */
+export function roomShareAnswer(details: { lodging?: string; roomShare: boolean } | null): string {
+  if (!details || (!details.lodging && !details.roomShare)) return "";
+  return yesNo(details.roomShare);
 }
 
 /** Cells for ATTENDEE_ANSWER_COLUMNS. Form answers are blank when none were stored. */
@@ -281,7 +290,7 @@ export function attendeeAnswerCells(input: {
         storedDietary(details.dietaryTags, null) ?? "",
         lodgingLabel(details.lodging),
         details.nights.join("; "),
-        yesNo(details.roomShare),
+        roomShareAnswer(details),
         details.roommate,
         yesNo(details.parking),
         details.notes,
@@ -296,6 +305,7 @@ export function attendeeAnswerCells(input: {
     input.emergencyPhone ?? "",
     input.heardFrom ?? "",
     yesNo(input.newsOptIn),
+    details ? yesNo(details.housingInfo === true) : "",
   ];
 }
 

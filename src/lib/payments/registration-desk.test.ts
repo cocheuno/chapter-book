@@ -6,6 +6,7 @@ import {
   deskSearch,
   isActiveRegistration,
   mealCounts,
+  housingInfoEmails,
   partReleases,
   seatDrift,
   ticketPartsUnchanged,
@@ -176,6 +177,44 @@ describe("uniqueEmails", () => {
     assert.deepEqual(
       uniqueEmails([" Ann@Example.com ", null, "", "   ", "ann@example.com", "Bo@Example.com"]),
       ["ann@example.com", "bo@example.com"],
+    );
+  });
+});
+
+describe("housingInfoEmails", () => {
+  const asked = (email: string | null, over = {}) => ({ cancelled: false, email, wantsHousingInfo: true, ...over });
+  const reg = (over = {}) => ({
+    status: "free",
+    holdLapsed: false,
+    purchaserEmail: "buyer@people.example",
+    attendees: [asked("ann@people.example")],
+    ...over,
+  });
+
+  it("lists people who asked, and the purchaser when one gave no email", () => {
+    assert.deepEqual(
+      housingInfoEmails([
+        reg({
+          attendees: [
+            asked("Ann@people.example"),
+            asked(null),
+            asked("bo@people.example", { wantsHousingInfo: false }),
+          ],
+        }),
+        reg({ status: "pending" }),
+      ]),
+      ["ann@people.example", "buyer@people.example"],
+    );
+  });
+
+  it("leaves out cancelled people, cancelled registrations, and lapsed holds", () => {
+    assert.deepEqual(
+      housingInfoEmails([
+        reg({ attendees: [asked("ann@people.example", { cancelled: true })] }),
+        reg({ status: "cancelled" }),
+        reg({ status: "pending", holdLapsed: true }),
+      ]),
+      [],
     );
   });
 });

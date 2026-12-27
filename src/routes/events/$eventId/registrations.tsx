@@ -29,11 +29,18 @@ import { downloadCsv } from "@/lib/crm/download-csv";
 import { formatWhen } from "@/lib/crm/format";
 import { confirmationLabel } from "@/lib/mail/mail-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
-import { DIETARY_TAGS, LODGING, type DietaryKey, type LodgingKey } from "@/lib/payments/registration-details";
+import {
+  DIETARY_TAGS,
+  LODGING,
+  roomShareAnswer,
+  type DietaryKey,
+  type LodgingKey,
+} from "@/lib/payments/registration-details";
 import { formatCents } from "@/lib/payments/pricing";
 import {
   deskFilter,
   deskSearch,
+  housingInfoEmails,
   isActiveRegistration,
   uniqueEmails,
   type DeskFilter,
@@ -135,6 +142,18 @@ function RegistrationsInner() {
     registration.attendees.flatMap((attendee) =>
       "changes" in attendee && attendee.changes.length > 0 ? [attendee.id] : [],
     ),
+  );
+  const housingEmails = housingInfoEmails(
+    data.registrations.map((registration) => ({
+      status: registration.status,
+      holdLapsed: registration.holdLapsed,
+      purchaserEmail: "purchaserEmail" in registration ? registration.purchaserEmail : "",
+      attendees: registration.attendees.map((attendee) => ({
+        cancelled: attendee.cancelled,
+        email: "email" in attendee ? attendee.email : null,
+        wantsHousingInfo: "details" in attendee && attendee.details?.housingInfo === true,
+      })),
+    })),
   );
   const visible = data.registrations.filter((registration) => {
     const attendees = registration.attendees.map((attendee) =>
@@ -293,6 +312,18 @@ function RegistrationsInner() {
             }}
           >
             Copy emails
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy || housingEmails.length === 0}
+            onClick={() => {
+              void run(async () => {
+                await navigator.clipboard.writeText(housingEmails.join(", "));
+              }, `Copied ${housingEmails.length}`);
+            }}
+          >
+            Copy housing emails ({housingEmails.length})
           </Button>
           <Button
             type="button"
@@ -577,10 +608,12 @@ function AttendeeDetails({ attendee }: { attendee: Exclude<Attendee, { needsCare
     lines.push(`${LODGING[details.lodging as LodgingKey]}${nights}`);
   }
   if (details) {
-    lines.push(`Room share: ${details.roomShare ? "Yes" : "No"}`);
+    const roomShare = roomShareAnswer(details);
+    if (roomShare) lines.push(`Room share: ${roomShare}`);
     if (details.roommate) lines.push(`Roommate: ${details.roommate}`);
     lines.push(`Parking: ${details.parking ? "Yes" : "No"}`);
   }
+  if (details?.housingInfo) lines.push("Wants housing information");
   if (details?.notes) lines.push(details.notes);
   const emergency = [attendee.emergencyName, attendee.emergencyPhone].filter(Boolean).join(" · ");
   if (!lines.length && !emergency) return null;

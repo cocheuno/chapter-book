@@ -205,13 +205,11 @@ export const getRegistrationSetup = createServerFn({ method: "GET" })
       intro: string | null;
       for_schools: string | null;
       manage_message: string | null;
-      housing_info: string | null;
-      housing_nights: string | null;
       refund_policy: string | null;
       hold_hours: number | string | null;
     }>`
       select use_book_registration, intro, for_schools, manage_message,
-             housing_info, housing_nights, refund_policy, hold_hours
+             refund_policy, hold_hours
       from registration_pages
       where event_id = ${eventId} and chapter_id = ${member.chapterId}
     `;
@@ -271,8 +269,6 @@ export const getRegistrationSetup = createServerFn({ method: "GET" })
             intro: page.intro,
             for_schools: page.for_schools,
             manage_message: page.manage_message,
-            housing_info: page.housing_info,
-            housing_nights: page.housing_nights,
             refund_policy: page.refund_policy,
             hold_hours: storedHoldHours(page.hold_hours),
           }
@@ -281,8 +277,6 @@ export const getRegistrationSetup = createServerFn({ method: "GET" })
             intro: null,
             for_schools: null,
             manage_message: null,
-            housing_info: null,
-            housing_nights: null,
             refund_policy: null,
             hold_hours: null,
           },
@@ -701,8 +695,6 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
       intro: z.string().nullable().optional(),
       forSchools: z.string().nullable().optional(),
       manageMessage: z.string().nullable().optional(),
-      housingInfo: z.string().nullable().optional(),
-      housingNights: z.string().nullable().optional(),
       refundPolicy: z.string().nullable().optional(),
       holdHours: z.number().int().min(1).max(336).nullable(),
     }).parse,
@@ -712,17 +704,6 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
     const intro = blankToNull(data.intro);
     const forSchools = blankToNull(data.forSchools);
     const manageMessage = blankToNull(data.manageMessage);
-    const housingInfo = blankToNull(data.housingInfo);
-    const housingNights = blankToNull(data.housingNights);
-    if (housingNights) {
-      const lines = housingNights
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-      if (lines.length > 7 || lines.some((line) => line.length > 80)) {
-        throw new Error("Housing nights: up to 7 lines of 80 characters.");
-      }
-    }
     const refundPolicy = blankToNull(data.refundPolicy);
     const holdHours = data.holdHours;
     return withTransaction(async (tx) => {
@@ -731,12 +712,10 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
         intro: string | null;
         for_schools: string | null;
         manage_message: string | null;
-        housing_info: string | null;
-        housing_nights: string | null;
         refund_policy: string | null;
         hold_hours: number | string | null;
       }>`
-        select intro, for_schools, manage_message, housing_info, housing_nights, refund_policy, hold_hours
+        select intro, for_schools, manage_message, refund_policy, hold_hours
         from registration_pages
         where event_id = ${data.eventId} and chapter_id = ${member.chapterId}
       `;
@@ -744,27 +723,24 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
         intro: null,
         for_schools: null,
         manage_message: null,
-        housing_info: null,
-        housing_nights: null,
         refund_policy: null,
         hold_hours: null,
       };
       // The on/off switch stays untouched. setBookRegistration is the only writer.
+      // housing_info and housing_nights are no longer shown or edited. Saving leaves what is stored.
       await tx`
         insert into registration_pages (
           event_id, chapter_id, intro, for_schools, manage_message,
-          housing_info, housing_nights, refund_policy, hold_hours, updated_at, updated_by
+          refund_policy, hold_hours, updated_at, updated_by
         ) values (
           ${data.eventId}, ${member.chapterId}, ${intro}, ${forSchools}, ${manageMessage},
-          ${housingInfo}, ${housingNights}, ${refundPolicy}, ${holdHours}, now(), ${member.userId}
+          ${refundPolicy}, ${holdHours}, now(), ${member.userId}
         )
         on conflict (event_id) do update set
           chapter_id = excluded.chapter_id,
           intro = excluded.intro,
           for_schools = excluded.for_schools,
           manage_message = excluded.manage_message,
-          housing_info = excluded.housing_info,
-          housing_nights = excluded.housing_nights,
           refund_policy = excluded.refund_policy,
           hold_hours = excluded.hold_hours,
           updated_at = now(),
@@ -777,12 +753,10 @@ export const saveRegistrationPage = createServerFn({ method: "POST" })
             intro,
             for_schools: forSchools,
             manage_message: manageMessage,
-            housing_info: housingInfo,
-            housing_nights: housingNights,
             refund_policy: refundPolicy,
             hold_hours: holdHours,
           },
-          ["intro", "for_schools", "manage_message", "housing_info", "housing_nights", "refund_policy", "hold_hours"],
+          ["intro", "for_schools", "manage_message", "refund_policy", "hold_hours"],
         ).length
       ) {
         await auditSetup(tx, member, data.eventId, { what: "page", name: event.title });

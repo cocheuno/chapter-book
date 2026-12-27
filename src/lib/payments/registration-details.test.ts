@@ -4,7 +4,6 @@ import {
   ATTENDEE_ANSWER_COLUMNS,
   DIETARY_TAGS,
   LODGING,
-  LODGING_REQUIRED,
   REFUND_REQUIRED,
   TITLES,
   attendeeAnswerCells,
@@ -21,6 +20,7 @@ import {
   personRoleKey,
   personTitles,
   readDetails,
+  roomShareAnswer,
   storedDietary,
 } from "./registration-details.ts";
 
@@ -128,14 +128,7 @@ describe("normalizeDetails", () => {
 });
 
 describe("detailsErrors", () => {
-  const open = { housingAsked: false, refundPolicyShown: false, paid: false };
-
-  it("asks for lodging only when housing is on the form and none was chosen", () => {
-    assert.deepEqual(detailsErrors({ lodging: "" }, { ...open, housingAsked: true }), [LODGING_REQUIRED]);
-    assert.deepEqual(detailsErrors({}, { ...open, housingAsked: true }), [LODGING_REQUIRED]);
-    assert.deepEqual(detailsErrors({ lodging: "none" }, { ...open, housingAsked: true }), []);
-    assert.deepEqual(detailsErrors({}, open), []);
-  });
+  const open = { refundPolicyShown: false, paid: false };
 
   it("asks for the refund acknowledgement only on a paid ticket when a policy is shown", () => {
     const paid = { ...open, paid: true, refundPolicyShown: true };
@@ -160,16 +153,15 @@ describe("detailsErrors", () => {
   it("returns every problem together", () => {
     assert.deepEqual(
       detailsErrors(
-        { lodging: "", refundAcknowledged: false },
+        { refundAcknowledged: false },
         {
-          housingAsked: true,
           refundPolicyShown: true,
           paid: true,
           affiliationPrompt: "Your religious community or diocese",
           affiliation: "",
         },
       ),
-      [LODGING_REQUIRED, REFUND_REQUIRED, "Your religious community or diocese is required."],
+      [REFUND_REQUIRED, "Your religious community or diocese is required."],
     );
   });
 });
@@ -225,6 +217,22 @@ describe("desk details", () => {
     assert.deepEqual(readDetails(JSON.stringify(details))?.lodging, "friends");
     assert.equal(readDetails("not json"), null);
     assert.equal(readDetails({ title: "Mx." }), null);
+  });
+
+  it("answers room share only when the lodging questions were asked", () => {
+    assert.equal(roomShareAnswer({ lodging: "friends", roomShare: false }), "No");
+    assert.equal(roomShareAnswer({ lodging: "need_help", roomShare: true }), "Yes");
+    assert.equal(roomShareAnswer({ roomShare: true }), "Yes");
+    assert.equal(roomShareAnswer({ roomShare: false }), "");
+    assert.equal(roomShareAnswer(null), "");
+  });
+
+  it("reads a housing information request, and answers stored before it was asked", () => {
+    assert.equal(readDetails(filled({ housingInfo: true }))?.housingInfo, true);
+    const before = readDetails(filled());
+    assert.ok(before);
+    assert.equal(before.housingInfo, undefined);
+    assert.equal(detailsSchema("").safeParse(filled({ housingInfo: "yes" })).success, false);
   });
 
   it("clears notes, roommate, and dietary tags and keeps the rest", () => {
@@ -350,6 +358,7 @@ describe("attendeeAnswerCells", () => {
       parking: false,
       notes: "Arrives late",
       refundAcknowledged: true,
+      housingInfo: true,
     });
     assert.ok(details);
     const cells = attendeeAnswerCells({
@@ -380,6 +389,7 @@ describe("attendeeAnswerCells", () => {
       "555-0100",
       "Bulletin",
       "Yes",
+      "Yes",
     ]);
     assert.equal(cells.length, ATTENDEE_ANSWER_COLUMNS.length);
   });
@@ -390,6 +400,7 @@ describe("attendeeAnswerCells", () => {
     assert.deepEqual(cells.slice(0, 13), Array(13).fill(""));
     assert.equal(named(cells).under_18, "No");
     assert.equal(named(cells).news_opt_in, "No");
+    assert.equal(named(cells).wants_housing_info, "");
   });
 
   it("answers consent only for someone under 18", () => {

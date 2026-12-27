@@ -88,6 +88,26 @@ export function uniqueEmails(list: (string | null)[]): string[] {
   return emails;
 }
 
+/** Where to send housing information: each active person who asked, or the purchaser when they gave no email. */
+export function housingInfoEmails(
+  registrations: {
+    status: string;
+    holdLapsed: boolean;
+    purchaserEmail: string;
+    attendees: { cancelled: boolean; email: string | null; wantsHousingInfo: boolean }[];
+  }[],
+): string[] {
+  return uniqueEmails(
+    registrations
+      .filter((registration) => isActiveRegistration(registration.status) && !registration.holdLapsed)
+      .flatMap((registration) =>
+        registration.attendees
+          .filter((attendee) => attendee.wantsHousingInfo && !attendee.cancelled)
+          .map((attendee) => attendee.email?.trim() || registration.purchaserEmail),
+      ),
+  );
+}
+
 /** One seat per attendee per part, matching planRegistration. */
 export function partReleases(attendeeParts: string[]): Record<string, number> {
   const releases: Record<string, number> = {};
