@@ -34,6 +34,7 @@ import { formatCents } from "@/lib/payments/pricing";
 import {
   deskFilter,
   deskSearch,
+  housingInfoEmails,
   isActiveRegistration,
   uniqueEmails,
   type DeskFilter,
@@ -135,6 +136,18 @@ function RegistrationsInner() {
     registration.attendees.flatMap((attendee) =>
       "changes" in attendee && attendee.changes.length > 0 ? [attendee.id] : [],
     ),
+  );
+  const housingEmails = housingInfoEmails(
+    data.registrations.map((registration) => ({
+      status: registration.status,
+      holdLapsed: registration.holdLapsed,
+      purchaserEmail: "purchaserEmail" in registration ? registration.purchaserEmail : "",
+      attendees: registration.attendees.map((attendee) => ({
+        cancelled: attendee.cancelled,
+        email: "email" in attendee ? attendee.email : null,
+        wantsHousingInfo: "details" in attendee && attendee.details?.housingInfo === true,
+      })),
+    })),
   );
   const visible = data.registrations.filter((registration) => {
     const attendees = registration.attendees.map((attendee) =>
@@ -293,6 +306,18 @@ function RegistrationsInner() {
             }}
           >
             Copy emails
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy || housingEmails.length === 0}
+            onClick={() => {
+              void run(async () => {
+                await navigator.clipboard.writeText(housingEmails.join(", "));
+              }, `Copied ${housingEmails.length}`);
+            }}
+          >
+            Copy housing emails ({housingEmails.length})
           </Button>
           <Button
             type="button"
@@ -581,6 +606,7 @@ function AttendeeDetails({ attendee }: { attendee: Exclude<Attendee, { needsCare
     if (details.roommate) lines.push(`Roommate: ${details.roommate}`);
     lines.push(`Parking: ${details.parking ? "Yes" : "No"}`);
   }
+  if (details?.housingInfo) lines.push("Wants housing information");
   if (details?.notes) lines.push(details.notes);
   const emergency = [attendee.emergencyName, attendee.emergencyPhone].filter(Boolean).join(" · ");
   if (!lines.length && !emergency) return null;

@@ -60,6 +60,7 @@ const sharedDetails = {
   parking: z.boolean(),
   notes: z.string().max(500, "Keep notes to 500 characters or fewer."),
   refundAcknowledged: z.boolean(),
+  housingInfo: z.boolean().optional(),
 };
 
 function nightsField(allowed: ReadonlySet<string> | null) {
@@ -98,6 +99,7 @@ export type DetailsDraft = {
   parking: boolean;
   notes: string;
   refundAcknowledged: boolean;
+  housingInfo?: boolean;
 };
 
 export function blankDetails(): DetailsDraft {
@@ -233,6 +235,9 @@ export function readDetails(value: unknown): RegistrationDetails | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** On the form when the chapter will send housing and hotel information by hand. */
+export const HOUSING_INFO_LABEL = "Please send me housing and hotel information";
+
 /** Form answers added to the end of the attendee export. attendeeAnswerCells fills them in this order. */
 export const ATTENDEE_ANSWER_COLUMNS = [
   "title",
@@ -254,6 +259,7 @@ export const ATTENDEE_ANSWER_COLUMNS = [
   "emergency_phone",
   "heard_from",
   "news_opt_in",
+  "wants_housing_info",
 ] as const;
 
 function yesNo(value: boolean): string {
@@ -296,6 +302,7 @@ export function attendeeAnswerCells(input: {
     input.emergencyPhone ?? "",
     input.heardFrom ?? "",
     yesNo(input.newsOptIn),
+    details ? yesNo(details.housingInfo === true) : "",
   ];
 }
 

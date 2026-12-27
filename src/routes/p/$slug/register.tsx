@@ -9,6 +9,7 @@ import { guardianConsentErrors } from "@/lib/payments/consent-rules";
 import {
   DIETARY_TAG_KEYS,
   DIETARY_TAGS,
+  HOUSING_INFO_LABEL,
   LODGING,
   LODGING_KEYS,
   TITLES,
@@ -73,6 +74,7 @@ type AttendeeDraft = {
   accessibility: string;
   notes: string;
   refundAcknowledged: boolean;
+  wantsHousingInfo: boolean;
   admissionId: string;
   addOnIds: string[];
   under18: boolean;
@@ -144,6 +146,7 @@ function emptyAttendee(key = "person-1"): AttendeeDraft {
     accessibility: "",
     notes: "",
     refundAcknowledged: false,
+    wantsHousingInfo: false,
     admissionId: "",
     addOnIds: [],
     under18: false,
@@ -588,72 +591,83 @@ function PersonFields({
         </Field>
       </div>
 
-      {housingInfo?.trim() ? (
-        <div className="space-y-3">
-          <SectionHeading>Housing</SectionHeading>
-          <PublicCopy text={housingInfo} className="text-sm text-ink-soft" />
-          <fieldset className="space-y-2">
-            <legend className="sr-only">Lodging</legend>
-            {LODGING_KEYS.map((key) => (
-              <label key={key} className="flex min-h-11 items-start gap-2 text-sm">
-                <input
-                  type="radio"
-                  className="mt-1 size-5"
-                  name={`lodging-${person.key}`}
-                  checked={person.lodging === key}
-                  required
-                  onChange={() =>
-                    onChange({
-                      lodging: key,
-                      ...(key === "hotel_block" || key === "need_help" ? {} : { nights: [] }),
-                    })
-                  }
-                />
-                {LODGING[key]}
-              </label>
-            ))}
-          </fieldset>
-          {askNights && nights.length ? (
+      <div className="space-y-3">
+        <SectionHeading>Housing</SectionHeading>
+        {housingInfo?.trim() ? <PublicCopy text={housingInfo} className="text-sm text-ink-soft" /> : null}
+        <label className="flex min-h-11 items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1 size-5"
+            checked={person.wantsHousingInfo}
+            onChange={(event) => onChange({ wantsHousingInfo: event.target.checked })}
+          />
+          {HOUSING_INFO_LABEL}
+        </label>
+        {housingInfo?.trim() ? (
+          <>
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-ink-soft">Nights</legend>
-              {nights.map((night) => {
-                const checked = person.nights.includes(night);
-                return (
-                  <label key={night} className="flex min-h-11 items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-5"
-                      checked={checked}
-                      onChange={() =>
-                        onChange({
-                          nights: checked ? person.nights.filter((item) => item !== night) : [...person.nights, night],
-                        })
-                      }
-                    />
-                    {night}
-                  </label>
-                );
-              })}
+              <legend className="sr-only">Lodging</legend>
+              {LODGING_KEYS.map((key) => (
+                <label key={key} className="flex min-h-11 items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    className="mt-1 size-5"
+                    name={`lodging-${person.key}`}
+                    checked={person.lodging === key}
+                    required
+                    onChange={() =>
+                      onChange({
+                        lodging: key,
+                        ...(key === "hotel_block" || key === "need_help" ? {} : { nights: [] }),
+                      })
+                    }
+                  />
+                  {LODGING[key]}
+                </label>
+              ))}
             </fieldset>
-          ) : null}
-          <label className="flex min-h-11 items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 size-5"
-              checked={person.roomShare}
-              onChange={(event) => onChange({ roomShare: event.target.checked })}
-            />
-            I'm willing to share a room
-          </label>
-          <Field label="Roommate's name (optional)">
-            <Input
-              value={person.roommate}
-              maxLength={120}
-              onChange={(event) => onChange({ roommate: event.target.value })}
-            />
-          </Field>
-        </div>
-      ) : null}
+            {askNights && nights.length ? (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-ink-soft">Nights</legend>
+                {nights.map((night) => {
+                  const checked = person.nights.includes(night);
+                  return (
+                    <label key={night} className="flex min-h-11 items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-5"
+                        checked={checked}
+                        onChange={() =>
+                          onChange({
+                            nights: checked ? person.nights.filter((item) => item !== night) : [...person.nights, night],
+                          })
+                        }
+                      />
+                      {night}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ) : null}
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 size-5"
+                checked={person.roomShare}
+                onChange={(event) => onChange({ roomShare: event.target.checked })}
+              />
+              I'm willing to share a room
+            </label>
+            <Field label="Roommate's name (optional)">
+              <Input
+                value={person.roommate}
+                maxLength={120}
+                onChange={(event) => onChange({ roommate: event.target.value })}
+              />
+            </Field>
+          </>
+        ) : null}
+      </div>
 
       <div className="space-y-3">
         <SectionHeading>Getting there</SectionHeading>
@@ -882,6 +896,7 @@ function RegisterPage() {
               parking: person.parking,
               notes: person.notes.trim(),
               refundAcknowledged: person.refundAcknowledged,
+              housingInfo: person.wantsHousingInfo,
             },
           })),
           acceptedAgreementIds: page.agreements.filter((item) => accepted[item.id]).map((item) => item.id),

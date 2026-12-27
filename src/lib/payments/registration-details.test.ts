@@ -227,6 +227,14 @@ describe("desk details", () => {
     assert.equal(readDetails({ title: "Mx." }), null);
   });
 
+  it("reads a housing information request, and answers stored before it was asked", () => {
+    assert.equal(readDetails(filled({ housingInfo: true }))?.housingInfo, true);
+    const before = readDetails(filled());
+    assert.ok(before);
+    assert.equal(before.housingInfo, undefined);
+    assert.equal(detailsSchema("").safeParse(filled({ housingInfo: "yes" })).success, false);
+  });
+
   it("clears notes, roommate, and dietary tags and keeps the rest", () => {
     const details = filled({
       notes: "Arriving late",
@@ -350,6 +358,7 @@ describe("attendeeAnswerCells", () => {
       parking: false,
       notes: "Arrives late",
       refundAcknowledged: true,
+      housingInfo: true,
     });
     assert.ok(details);
     const cells = attendeeAnswerCells({
@@ -380,6 +389,7 @@ describe("attendeeAnswerCells", () => {
       "555-0100",
       "Bulletin",
       "Yes",
+      "Yes",
     ]);
     assert.equal(cells.length, ATTENDEE_ANSWER_COLUMNS.length);
   });
@@ -390,6 +400,7 @@ describe("attendeeAnswerCells", () => {
     assert.deepEqual(cells.slice(0, 13), Array(13).fill(""));
     assert.equal(named(cells).under_18, "No");
     assert.equal(named(cells).news_opt_in, "No");
+    assert.equal(named(cells).wants_housing_info, "");
   });
 
   it("answers consent only for someone under 18", () => {

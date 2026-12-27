@@ -979,6 +979,14 @@ An event with no guardian consent text takes adults only. On the register form a
 
 **Done when:** without guardian text, the form and the server both refuse a person who is not confirmed; with guardian text, the form and the minors path work as before.
 
+### WP-106 Housing information request
+
+The register form has an optional box for each person: "Please send me housing and hotel information". The chapter sends that information by hand; the book sends nothing. The answer is kept with the person's other form answers (`housingInfo`), so there is no migration. The box shows whether or not the event has housing text. The lodging questions still show only when it does.
+
+On the Registrations desk, "Copy housing emails" copies the address of each active person who asked, or the purchaser's when that person gave no email. The attendee's card says "Wants housing information". The attendee and housing files gain a `wants_housing_info` column after their existing columns, and the housing file also gains `purchaser_email`. The cell is blank when no form answers were stored.
+
+**Done when:** a ticked box is stored and shown on the desk, in both files, and in the copied addresses; an unticked box does not stop a registration; a cancelled person is not in the copied addresses.
+
 ---
 
 ## Data quality and reach

@@ -1659,9 +1659,10 @@ export const exportHousingList = createServerFn({ method: "POST" })
       given_name: string;
       family_name: string;
       email: string | null;
+      purchaser_email: string;
       details: unknown;
     }>`
-      select a.given_name, a.family_name, a.email, a.details
+      select a.given_name, a.family_name, a.email, a.details, r.purchaser_email
       from registration_attendees a
       join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       left join registration_pages rp on rp.event_id = r.event_id and rp.chapter_id = r.chapter_id
@@ -1676,7 +1677,7 @@ export const exportHousingList = createServerFn({ method: "POST" })
       order by a.family_name, a.given_name, a.id
     `;
     const csv = csvFile(
-      ["name", "email", "lodging", "nights", "room_share", "roommate", "parking"],
+      ["name", "email", "lodging", "nights", "room_share", "roommate", "parking", "wants_housing_info", "purchaser_email"],
       rows.map((row) => {
         const details = readDetails(row.details);
         return [
@@ -1687,6 +1688,8 @@ export const exportHousingList = createServerFn({ method: "POST" })
           details ? (details.roomShare ? "Yes" : "No") : "",
           details?.roommate ?? "",
           details ? (details.parking ? "Yes" : "No") : "",
+          details ? (details.housingInfo ? "Yes" : "No") : "",
+          row.purchaser_email,
         ];
       }),
     );
