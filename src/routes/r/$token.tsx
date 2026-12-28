@@ -56,7 +56,7 @@ function ManageRegistration() {
       : refunded
         ? "Refunded"
         : pending
-          ? "Awaiting payment"
+          ? "Awaiting Payment"
           : "You're registered.";
   return (
     <main className="min-h-dvh bg-paper px-4 py-10 text-ink">

@@ -344,7 +344,7 @@ function PersonFields({
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <SectionHeading>About you</SectionHeading>
+        <SectionHeading>About You</SectionHeading>
         <Field label="Title">
           <Select value={person.title} onChange={(event) => onChange({ title: event.target.value })}>
             {TITLES.map((title) => (
@@ -588,7 +588,7 @@ function PersonFields({
       </div>
 
       <div className="space-y-3">
-        <SectionHeading>Getting there</SectionHeading>
+        <SectionHeading>Getting There</SectionHeading>
         <label className="flex min-h-11 items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -613,7 +613,7 @@ function PersonFields({
 
       {person.under18 ? null : (
         <div className="space-y-3">
-          <SectionHeading>Emergency contact</SectionHeading>
+          <SectionHeading>Emergency Contact</SectionHeading>
           <p className="text-sm text-ink-soft">Optional.</p>
           <Field label="Name">
             <Input value={person.emergencyName} onChange={(event) => onChange({ emergencyName: event.target.value })} />
@@ -870,7 +870,7 @@ function RegisterPage() {
         </header>
         <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
           <h1 className="font-display text-4xl">
-            {confirmation.status === "pending" ? "Awaiting payment" : "You're registered."}
+            {confirmation.status === "pending" ? "Awaiting Payment" : "You're registered."}
           </h1>
           <p className="font-display text-5xl tracking-wide">{confirmation.code}</p>
           <p>
