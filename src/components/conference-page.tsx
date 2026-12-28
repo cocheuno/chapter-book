@@ -295,7 +295,7 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
           if (key === "notes" && program.notes.length > 0)
             return (
           <section key={key} id="notes" className="scroll-mt-20">
-            <h2 className="font-display text-3xl" style={headingStyle}>Practical notes</h2>
+            <h2 className="font-display text-3xl" style={headingStyle}>Practical Notes</h2>
             <ul className="mt-6 divide-y divide-line rounded-xl border border-line bg-surface">
               {program.notes.map((note) => {
                 const href = pieceHref(note);
@@ -318,14 +318,14 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
           if (key === "about" && page.body?.trim())
             return (
           <section key={key} id="about" className="scroll-mt-20">
-            <h2 className="font-display text-3xl" style={headingStyle}>The gathering</h2>
+            <h2 className="font-display text-3xl" style={headingStyle}>The Gathering</h2>
             <PublicCopy text={page.body} className="mt-4 max-w-3xl text-lg leading-relaxed text-ink-soft" />
           </section>
             );
           if (key === "visit" && (page.when_label || page.location || venuePhoto))
             return (
           <section key={key} id="visit" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5 sm:p-8">
-            <h2 className="font-display text-3xl" style={headingStyle}>When and where</h2>
+            <h2 className="font-display text-3xl" style={headingStyle}>When and Where</h2>
             {venuePhoto ? (
               <img
                 src={venuePhoto}
