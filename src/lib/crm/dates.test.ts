@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { eventWhenText, isPastItem, orderEvents, todayIn, whenLabelFor, withWhenText } from "./dates.ts";
+import { eventTimesProblem, eventWhenText, isPastItem, orderEvents, todayIn, whenLabelFor, withWhenText } from "./dates.ts";
 
 describe("todayIn", () => {
   it("crosses Chicago midnight in standard time and daylight time", () => {
@@ -126,5 +126,28 @@ describe("withWhenText", () => {
     const blank = { when_label: "", starts_on: null, ends_on: null };
     assert.equal(withWhenText(blank), blank);
     assert.equal(blank.when_label, "");
+  });
+});
+
+describe("eventTimesProblem", () => {
+  const start = "2027-04-16T08:00:00-05:00";
+
+  it("accepts an end after the start, or no end", () => {
+    assert.equal(eventTimesProblem(start, "2027-04-16T20:00:00-05:00"), null);
+    assert.equal(eventTimesProblem(new Date(start), new Date("2027-04-17T01:00:00Z")), null);
+    assert.equal(eventTimesProblem(start, null), null);
+    assert.equal(eventTimesProblem(null, null), null);
+  });
+
+  it("refuses an end at or before the start, compared as instants", () => {
+    assert.match(eventTimesProblem(start, start) ?? "", /after the start/);
+    assert.match(eventTimesProblem(start, "2027-04-16T13:00:00Z") ?? "", /after the start/);
+    assert.match(eventTimesProblem(start, "2027-04-15T20:00:00-05:00") ?? "", /after the start/);
+  });
+
+  it("refuses an end with no start, and text that is not a date", () => {
+    assert.match(eventTimesProblem(null, start) ?? "", /start before the end/);
+    assert.match(eventTimesProblem("", null) ?? "", /full date/);
+    assert.match(eventTimesProblem(start, "soon") ?? "", /full date/);
   });
 });

@@ -102,6 +102,19 @@ export function eventWhenText(input: {
   }
 }
 
+/** Why a gathering's start and end can't be saved, or null. The end may be blank. */
+export function eventTimesProblem(
+  startsAt: Date | string | null | undefined,
+  endsAt: Date | string | null | undefined,
+): string | null {
+  const starts = startsAt == null ? null : new Date(startsAt).getTime();
+  const ends = endsAt == null ? null : new Date(endsAt).getTime();
+  if (Number.isNaN(starts) || Number.isNaN(ends)) return "Enter a full date and time.";
+  if (ends == null) return null;
+  if (starts == null) return "Set the start before the end.";
+  return ends > starts ? null : "The end must be after the start.";
+}
+
 /** "When" text from dates, or null. Needs starts_on; ends_on alone (Show until) gives null. */
 export function whenLabelFor(startsOn?: string | null, endsOn?: string | null): string | null {
   if (!startsOn) return null;

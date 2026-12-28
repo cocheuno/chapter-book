@@ -8,7 +8,7 @@ import { missingChecklistItems } from "./checklist";
 import { doorUndoIds } from "./door-rules";
 import { lastDayOfWeek, splitHomeTasks } from "./home-tasks";
 import { rolesToSave } from "./person-role-rules";
-import { todayIn } from "./dates";
+import { eventTimesProblem, todayIn } from "./dates";
 import { formatWhen, schoolYearStartIso } from "./format";
 import {
   CLERGY_CHECK_TITLE,
@@ -1483,6 +1483,7 @@ export const updateEvent = createServerFn({ method: "POST" })
       title: z.string().trim().min(1).max(200).optional(),
       status: z.string().optional(),
       startsAt: z.string().optional(),
+      endsAt: z.string().nullable().optional(),
       venueOrganizationId: z.string().nullable().optional(),
       venueDetail: z.string().optional(),
       celebrantId: z.string().nullable().optional(),
@@ -1505,12 +1506,20 @@ export const updateEvent = createServerFn({ method: "POST" })
         status: string;
         type_key: string;
         starts_at: string | null;
+        ends_at: string | null;
         venue_organization_id: string | null;
         venue_detail: string | null;
       }>`
-        select title, status, type_key, starts_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
+        select title, status, type_key, starts_at, ends_at, venue_organization_id, venue_detail from events where id = ${data.id} and chapter_id = ${m.chapterId}
       `;
       if (!cur[0]) throw new Error("Event not found");
+      if (data.startsAt !== undefined || data.endsAt !== undefined) {
+        const problem = eventTimesProblem(
+          data.startsAt ?? cur[0].starts_at,
+          data.endsAt === undefined ? cur[0].ends_at : data.endsAt,
+        );
+        if (problem) throw new Error(problem);
+      }
       const nextTitle = data.title ?? cur[0].title;
       const nextStatus = data.status ?? cur[0].status;
       if (nextStatus !== "cancelled" && (nextTitle !== cur[0].title || cur[0].status === "cancelled")) {
@@ -1550,6 +1559,7 @@ export const updateEvent = createServerFn({ method: "POST" })
             status = coalesce(${data.status ?? null}, status),
             admission = coalesce(${data.admission ?? null}, admission),
             starts_at = coalesce(${data.startsAt ?? null}, starts_at),
+            ends_at = case when ${data.endsAt !== undefined}::boolean then ${data.endsAt ?? null}::timestamptz else ends_at end,
             venue_organization_id = ${data.venueOrganizationId === undefined ? cur[0].venue_organization_id : data.venueOrganizationId},
             venue_detail = coalesce(${data.venueDetail ?? null}, venue_detail),
             celebrant_id = ${storedCelebrant},

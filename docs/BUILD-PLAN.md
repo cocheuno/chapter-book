@@ -995,6 +995,16 @@ The chapter's name at the top of the conference page and of the register page li
 
 **Done when:** the header link opens the chapter website from the conference page, the register form and the confirmation; the words and look of each page are unchanged.
 
+### WP-109 Conference start and end times
+
+An editor sets a conference's start and end, date and time, under Planning on its event page. They are saved in the event's time zone, and the end must be after the start. The end may be blank. Nothing stored changes until an editor saves.
+
+- "Add to calendar" on the public page uses these times when that page shows a single day that matches the start.
+- The last day for deleting health details, and "The event is over" for held mail, count from the end once there is one.
+- The public page's own dates stay on Website.
+
+**Done when:** 8:00 AM to 8:00 PM saves and shows again unchanged, and the calendar file carries both; an end at or before the start is refused; a viewer sees no form; a Gold Mass page is unchanged.
+
 ---
 
 ## Data quality and reach
