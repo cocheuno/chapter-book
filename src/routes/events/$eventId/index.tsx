@@ -219,6 +219,16 @@ function EventInner() {
               ))}
             </Select>
           </Field>
+          {!isGold && data.role !== "viewer" ? (
+            <TimesForm
+              key={`${e.starts_at} ${e.ends_at}`}
+              eventId={eventId}
+              startsAt={e.starts_at}
+              endsAt={e.ends_at}
+              timeZone={e.timezone || DEFAULT_TZ}
+              onSaved={load}
+            />
+          ) : null}
           {isGold && (
             <>
               <Field label="When">
@@ -613,6 +623,70 @@ function TitleForm({ eventId, title, onSaved }: { eventId: string; title: string
       </p>
       <Button type="submit" variant="secondary" className="mt-2" disabled={busy || !next || next === title}>
         Save title
+      </Button>
+    </form>
+  );
+}
+
+function TimesForm({
+  eventId,
+  startsAt,
+  endsAt,
+  timeZone,
+  onSaved,
+}: {
+  eventId: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  timeZone: string;
+  onSaved: () => void;
+}) {
+  const savedStart = startsAt ? toDatetimeLocal(startsAt, timeZone) : "";
+  const savedEnd = endsAt ? toDatetimeLocal(endsAt, timeZone) : "";
+  const [start, setStart] = useState(savedStart);
+  const [end, setEnd] = useState(savedEnd);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        setBusy(true);
+        try {
+          await updateEvent({
+            data: {
+              id: eventId,
+              startsAt: fromDatetimeLocal(start, timeZone),
+              endsAt: end ? fromDatetimeLocal(end, timeZone) : null,
+            },
+          });
+          toast.success("Saved");
+          onSaved();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not save");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Starts">
+          <Input type="datetime-local" required value={start} onChange={(ev) => setStart(ev.target.value)} />
+        </Field>
+        <Field label="Ends">
+          <Input type="datetime-local" value={end} onChange={(ev) => setEnd(ev.target.value)} />
+        </Field>
+      </div>
+      <p className="mt-1 text-xs text-muted">
+        Time zone: {timeZone}. Add to calendar uses these times when the public web page shows the same single day. The
+        web page has its own dates.
+      </p>
+      <Button
+        type="submit"
+        variant="secondary"
+        className="mt-2"
+        disabled={busy || (start === savedStart && end === savedEnd)}
+      >
+        Save times
       </Button>
     </form>
   );
