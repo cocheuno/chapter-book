@@ -863,7 +863,7 @@ function RegisterPage() {
       <div className="min-h-dvh bg-paper text-ink">
         <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-            <a href="/site" className="font-display text-base leading-tight sm:text-lg">
+            <a href="https://scs-wisconsin-usa.org/" className="font-display text-base leading-tight sm:text-lg">
               {page.public_title || "Society of Catholic Scientists"}
             </a>
           </div>
@@ -915,7 +915,7 @@ function RegisterPage() {
       ) : null}
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="/site" className="font-display text-base leading-tight sm:text-lg">
+          <a href="https://scs-wisconsin-usa.org/" className="font-display text-base leading-tight sm:text-lg">
             {page.public_title || "Society of Catholic Scientists"}
           </a>
         </div>

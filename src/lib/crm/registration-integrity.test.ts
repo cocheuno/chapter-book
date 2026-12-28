@@ -58,4 +58,15 @@ describe("registration integrity", () => {
     assert.equal(register.includes("turnstile?.reset("), true);
     assert.equal(consent.includes("turnstile?.reset("), true);
   });
+
+  it("sends the conference and register headers to the chapter website", () => {
+    for (const file of ["src/components/conference-page.tsx", "src/routes/p/$slug/register.tsx"]) {
+      const headers = readFileSync(join(root, file), "utf8").match(/<header[\s\S]*?<\/header>/g) ?? [];
+      assert.ok(headers.length > 0, `no header in ${file}`);
+      for (const header of headers) {
+        assert.equal(header.includes('href="https://scs-wisconsin-usa.org/"'), true, file);
+        assert.equal(header.includes('href="/site"'), false, file);
+      }
+    }
+  });
 });

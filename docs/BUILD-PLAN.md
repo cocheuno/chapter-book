@@ -989,6 +989,12 @@ On the Registrations desk, "Copy housing emails" copies the address of each acti
 
 **Done when:** a ticked box is stored and shown on the desk, in both files, and in the copied addresses; an unticked box does not stop a registration; a cancelled person is not in the copied addresses.
 
+### WP-107 Header link to the chapter website
+
+The chapter's name at the top of the conference page and of the register page links to the chapter website, as "Chapter home" at the foot of the conference page already does. It used to open `/site`, the book's own plain list. `/site` itself is unchanged.
+
+**Done when:** the header link opens the chapter website from the conference page, the register form and the confirmation; the words and look of each page are unchanged.
+
 ---
 
 ## Data quality and reach
