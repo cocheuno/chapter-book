@@ -1010,7 +1010,7 @@ An editor sets a conference's start and end, date and time, under Planning on it
 An editor lists cost and logistics under "Cost and logistics" on any event's page on the Events desk: a heading of their choice and the details under it, in any order. They are kept in `event_details` (migration 0041) and show as "Cost and Logistics" on that event's public page, for a conference and for an ordinary event page. Nothing shows until an entry has details, so every page is unchanged until an editor adds one.
 
 - "Add ticket prices" shows the tickets on sale and their prices, read from Registration setup each time the page opens. Prices are not typed a second time.
-- On a conference page the section comes after "When and where". Website, "Page sections", moves it.
+- On a conference page the section comes after the program. On the Events desk it is below Sessions, or below Program for a Gold Mass. Website, "Page sections", moves it.
 - In plain text, a typed web address becomes a link.
 - "Clone for next year" does not copy the entries. The full export has them in `event_details.csv`.
 

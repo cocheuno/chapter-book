@@ -2,12 +2,12 @@
 
 export const CONFERENCE_SECTIONS = [
   { key: "program", label: "Program (agenda)" },
+  { key: "logistics", label: "Cost and logistics" },
   { key: "speakers", label: "Speakers" },
   { key: "workshops", label: "Workshops" },
   { key: "notes", label: "Practical notes" },
   { key: "about", label: "The gathering" },
   { key: "visit", label: "When and where" },
-  { key: "logistics", label: "Cost and logistics" },
 ] as const;
 
 export type ConferenceSectionKey = (typeof CONFERENCE_SECTIONS)[number]["key"];
@@ -27,7 +27,7 @@ export function sectionLabel(key: ConferenceSectionKey): string {
 
 /**
  * Split a saved list, drop unknown and repeated keys, then append anything missing.
- * An order saved before Cost and logistics existed gets it right after When and where.
+ * An order saved before Cost and logistics existed gets it right after the program.
  */
 export function parseSectionOrder(text: string | null | undefined): ConferenceSectionKey[] {
   const seen = new Set<ConferenceSectionKey>();
@@ -43,7 +43,7 @@ export function parseSectionOrder(text: string | null | undefined): ConferenceSe
   }
   for (const key of DEFAULT_ORDER) {
     if (seen.has(key)) continue;
-    if (key === "logistics") ordered.splice(ordered.indexOf("visit") + 1, 0, key);
+    if (key === "logistics") ordered.splice(ordered.indexOf("program") + 1, 0, key);
     else ordered.push(key);
   }
   return ordered;

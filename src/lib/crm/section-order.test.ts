@@ -15,12 +15,12 @@ describe("conference section order", () => {
       CONFERENCE_SECTIONS.map((section) => [section.key, section.label]),
       [
         ["program", "Program (agenda)"],
+        ["logistics", "Cost and logistics"],
         ["speakers", "Speakers"],
         ["workshops", "Workshops"],
         ["notes", "Practical notes"],
         ["about", "The gathering"],
         ["visit", "When and where"],
-        ["logistics", "Cost and logistics"],
       ],
     );
   });
@@ -37,20 +37,20 @@ describe("conference section order", () => {
       "about",
       "speakers",
       "program",
+      "logistics",
       "workshops",
       "notes",
       "visit",
-      "logistics",
     ]);
   });
 
-  it("puts cost and logistics after when and where in an order saved without it", () => {
+  it("puts cost and logistics after the program in an order saved without it", () => {
     assert.deepEqual(parseSectionOrder("about,visit,speakers,program,workshops,notes"), [
       "about",
       "visit",
-      "logistics",
       "speakers",
       "program",
+      "logistics",
       "workshops",
       "notes",
     ]);
@@ -62,10 +62,10 @@ describe("conference section order", () => {
       "speakers",
       "about",
       "program",
+      "logistics",
       "workshops",
       "notes",
       "visit",
-      "logistics",
     ]);
   });
 
@@ -76,34 +76,34 @@ describe("conference section order", () => {
 
   it("stores a custom order as a comma list", () => {
     const keys = parseSectionOrder("about,speakers,program");
-    assert.equal(serializeSectionOrder(keys), "about,speakers,program,workshops,notes,visit,logistics");
+    assert.equal(serializeSectionOrder(keys), "about,speakers,program,logistics,workshops,notes,visit");
   });
 
   it("does not move the first section up or the last section down", () => {
     const keys = [...defaults];
     assert.deepEqual(moveSection(keys, "program", "up"), defaults);
-    assert.deepEqual(moveSection(keys, "logistics", "down"), defaults);
+    assert.deepEqual(moveSection(keys, "visit", "down"), defaults);
     assert.deepEqual(keys, defaults);
   });
 
   it("moves a section one step", () => {
     assert.deepEqual(moveSection(defaults, "speakers", "up"), [
-      "speakers",
       "program",
+      "speakers",
+      "logistics",
       "workshops",
       "notes",
       "about",
       "visit",
-      "logistics",
     ]);
     assert.deepEqual(moveSection(defaults, "notes", "down"), [
       "program",
+      "logistics",
       "speakers",
       "workshops",
       "about",
       "notes",
       "visit",
-      "logistics",
     ]);
   });
 });

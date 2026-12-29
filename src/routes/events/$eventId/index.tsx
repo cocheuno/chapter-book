@@ -434,13 +434,6 @@ function EventInner() {
         ) : null}
       </section>
 
-      <EventDetailsEditor
-        key={`details-${eventId}`}
-        eventId={eventId}
-        canEdit={data.role !== "viewer"}
-        pageSlug={webPage?.published ? webPage.slug : null}
-      />
-
       {!isGold ? <ConferencePublicEditor key={eventId} eventId={eventId} /> : null}
 
       {isGold ? (
@@ -477,6 +470,13 @@ function EventInner() {
         </form>
       </section>
       ) : null}
+
+      <EventDetailsEditor
+        key={`details-${eventId}`}
+        eventId={eventId}
+        canEdit={data.role !== "viewer"}
+        pageSlug={webPage?.published ? webPage.slug : null}
+      />
 
       <div className="flex flex-wrap gap-2">
         <Button
