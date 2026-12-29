@@ -15,7 +15,7 @@ import {
   saveConferenceVenue,
 } from "@/lib/crm/conference-public";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/lib/crm/format";
-import { SESSION_KINDS, sessionKind, sessionKindLabel, type SessionKind } from "@/lib/crm/session-rules";
+import { conferenceDays, SESSION_KINDS, sessionKind, sessionKindLabel, type SessionKind } from "@/lib/crm/session-rules";
 import { uploadSiteImage } from "@/lib/crm/site";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -24,7 +24,15 @@ import { toast } from "sonner";
 type Desk = Awaited<ReturnType<typeof getConferenceDesk>>;
 type DeskPage = NonNullable<Desk["page"]>;
 
-export function ConferencePublicEditor({ eventId }: { eventId: string }) {
+export function ConferencePublicEditor({
+  eventId,
+  startsAt,
+  endsAt,
+}: {
+  eventId: string;
+  startsAt: string | null;
+  endsAt: string | null;
+}) {
   const [desk, setDesk] = useState<Desk | null>(null);
   const [speakerName, setSpeakerName] = useState("");
 
@@ -39,6 +47,7 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
 
   if (!desk) return <p className="text-muted">Opening the conference…</p>;
   const page = desk.page;
+  const days = conferenceDays(startsAt, endsAt, desk.timeZone);
   const lineup = lineupFromSpeakers(
     desk.speakers.map((speaker) => ({
       name: speaker.name,
@@ -140,7 +149,7 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="font-display text-xl">Sessions</h2>
         <p className="mt-1 text-sm text-ink-soft">The program. Choose a speaker from the list above for each session. Once every session has a start time, the public program is in time order under its day.</p>
-        <AddSessionForm eventId={eventId} timeZone={desk.timeZone} onAdded={load} />
+        <AddSessionForm eventId={eventId} days={days} timeZone={desk.timeZone} onAdded={load} />
         <ul className="mt-4 space-y-3">
           {desk.sessions.map((session) => (
             <SessionCard
@@ -149,6 +158,7 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
               session={session}
               speakers={desk.speakers}
               timeZone={desk.timeZone}
+              days={days}
               onChanged={() => load()}
             />
           ))}
@@ -375,16 +385,66 @@ function KindSelect({ value, onChange }: { value: SessionKind; onChange: (kind: 
   );
 }
 
-function savedTimes(session: Desk["sessions"][number], timeZone: string): string {
+function savedTimes(session: Desk["sessions"][number], timeZone: string, withDay: boolean): string {
   if (!session.starts_at) return "no start time yet";
   const show = (iso: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("en-US", { timeZone, ...options }).format(new Date(iso));
   const clock: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
-  const start = show(session.starts_at, { month: "short", day: "numeric", ...clock });
+  const start = show(session.starts_at, withDay ? { month: "short", day: "numeric", ...clock } : clock);
   return session.ends_at ? `${start} to ${show(session.ends_at, clock)}` : start;
 }
 
-function AddSessionForm({ eventId, timeZone, onAdded }: { eventId: string; timeZone: string; onAdded: () => void }) {
+function dayName(day: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+}
+
+/** The day a session is on: the one chosen, or the conference's first day. */
+function chosenDay(days: string[], day: string): string {
+  return days.length === 0 || days.includes(day) ? day : days[0]!;
+}
+
+function dayTime(day: string, time: string, timeZone: string): string {
+  if (!time) return "";
+  if (!day) throw new Error("Choose the day.");
+  return fromDatetimeLocal(`${day}T${time}`, timeZone);
+}
+
+/** Nothing for a one-day conference: its sessions are on that day. */
+function DayField({ days, value, onChange }: { days: string[]; value: string; onChange: (day: string) => void }) {
+  if (days.length === 1) return null;
+  return (
+    <div className="sm:col-span-2">
+      <Field label="Day">
+        {days.length === 0 ? (
+          <Input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <Select value={chosenDay(days, value)} onChange={(e) => onChange(e.target.value)}>
+            {days.map((day) => (
+              <option key={day} value={day}>
+                {dayName(day)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function AddSessionForm({
+  eventId,
+  days,
+  timeZone,
+  onAdded,
+}: {
+  eventId: string;
+  days: string[];
+  timeZone: string;
+  onAdded: () => void;
+}) {
+  const [day, setDay] = useState("");
   const [kind, setKind] = useState<SessionKind>("check_in");
   const [title, setTitle] = useState("");
   const [starts, setStarts] = useState("");
@@ -402,8 +462,8 @@ function AddSessionForm({ eventId, timeZone, onAdded }: { eventId: string; timeZ
               eventId,
               kind,
               title,
-              startsAt: starts ? fromDatetimeLocal(starts, timeZone) : "",
-              endsAt: ends ? fromDatetimeLocal(ends, timeZone) : "",
+              startsAt: dayTime(chosenDay(days, day), starts, timeZone),
+              endsAt: dayTime(chosenDay(days, day), ends, timeZone),
             },
           });
           setTitle("");
@@ -428,11 +488,12 @@ function AddSessionForm({ eventId, timeZone, onAdded }: { eventId: string; timeZ
           required={kind === "talk"}
         />
       </Field>
+      <DayField days={days} value={day} onChange={setDay} />
       <Field label="Starts">
-        <Input type="datetime-local" value={starts} onChange={(e) => setStarts(e.target.value)} />
+        <Input type="time" value={starts} onChange={(e) => setStarts(e.target.value)} />
       </Field>
       <Field label="Ends">
-        <Input type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} />
+        <Input type="time" value={ends} onChange={(e) => setEnds(e.target.value)} />
       </Field>
       <div className="sm:col-span-2">
         <Button type="submit" variant="secondary" disabled={busy}>
@@ -448,18 +509,24 @@ function SessionCard({
   session,
   speakers,
   timeZone,
+  days,
   onChanged,
 }: {
   eventId: string;
   session: Desk["sessions"][number];
   speakers: Desk["speakers"];
   timeZone: string;
+  days: string[];
   onChanged: () => void;
 }) {
   const [title, setTitle] = useState(session.title);
   const [whenLabel, setWhenLabel] = useState(session.when_label ?? "");
-  const [startsLocal, setStartsLocal] = useState(session.starts_at ? toDatetimeLocal(session.starts_at, timeZone) : "");
-  const [endsLocal, setEndsLocal] = useState(session.ends_at ? toDatetimeLocal(session.ends_at, timeZone) : "");
+  const savedStart = session.starts_at ? toDatetimeLocal(session.starts_at, timeZone) : "";
+  const savedDay = savedStart.slice(0, 10);
+  const offDay = Boolean(savedDay) && days.length > 0 && !days.includes(savedDay);
+  const [day, setDay] = useState(savedDay);
+  const [starts, setStarts] = useState(savedStart.slice(11));
+  const [ends, setEnds] = useState(session.ends_at ? toDatetimeLocal(session.ends_at, timeZone).slice(11) : "");
   const [kind, setKind] = useState<SessionKind>(sessionKind(session.kind_key));
   const [track, setTrack] = useState(session.track ?? "");
   const [room, setRoom] = useState(session.room ?? "");
@@ -474,8 +541,13 @@ function SessionCard({
       <button type="button" className="min-h-11 w-full text-left" onClick={() => setOpen((value) => !value)}>
         <span className="font-medium">{session.title}</span>
         <span className="mt-0.5 block text-sm text-ink-soft">
-          {sessionKindLabel(session.kind_key)} · {savedTimes(session, timeZone)}
+          {sessionKindLabel(session.kind_key)} · {savedTimes(session, timeZone, days.length !== 1 || offDay)}
         </span>
+        {offDay ? (
+          <span className="mt-0.5 block text-sm text-ink-soft">
+            Not on a day of the conference. Open and save it to move it to {dayName(days[0]!)}.
+          </span>
+        ) : null}
         {session.photoMissing ? (
           <span className="mt-0.5 block text-sm text-ink-soft">Photo missing — upload it again.</span>
         ) : null}
@@ -499,8 +571,8 @@ function SessionCard({
                   articleUrl,
                   featured,
                   speakerId,
-                  startsAt: startsLocal ? fromDatetimeLocal(startsLocal, timeZone) : "",
-                  endsAt: endsLocal ? fromDatetimeLocal(endsLocal, timeZone) : "",
+                  startsAt: dayTime(chosenDay(days, day), starts, timeZone),
+                  endsAt: dayTime(chosenDay(days, day), ends, timeZone),
                   kind,
                 },
               });
@@ -527,11 +599,12 @@ function SessionCard({
               ))}
             </Select>
           </Field>
+          <DayField days={days} value={day} onChange={setDay} />
           <Field label="Starts">
-            <Input type="datetime-local" value={startsLocal} onChange={(e) => setStartsLocal(e.target.value)} />
+            <Input type="time" value={starts} onChange={(e) => setStarts(e.target.value)} />
           </Field>
           <Field label="Ends">
-            <Input type="datetime-local" value={endsLocal} onChange={(e) => setEndsLocal(e.target.value)} />
+            <Input type="time" value={ends} onChange={(e) => setEnds(e.target.value)} />
           </Field>
           <p className="text-xs text-muted sm:col-span-2">Time zone: {timeZone}. The end may be left blank.</p>
           <Field label="When, in words">

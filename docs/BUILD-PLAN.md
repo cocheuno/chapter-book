@@ -1022,7 +1022,9 @@ On a conference's event page, each entry under Sessions has a type (check-in, co
 
 - The public program shows the start and end, and the type unless the title already says it. Only a talk links to an abstract or can be a keynote.
 - Days are still used only when every session has a start (WP-13). Until then each card shows its own day, time and type.
-- An end needs a start and must be after it. The end may be blank.
+- Only times are asked for. The day is the conference's own, from Starts under Planning. A conference of several days also asks which of its days; one with no start asks for a date.
+- If the conference moves to another day, each session stays where it was saved and its card says so. Saving the session moves it.
+- An end needs a start and must be after it, on the same day. The end may be blank.
 
 **Done when:** a Mass with a start and an end shows both on the public page and is not called a talk; an end at or before the start is refused; a talk with a speaker still shows as a talk; a stored session with no type looks as it did.
 
