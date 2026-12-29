@@ -1028,6 +1028,15 @@ On a conference's event page, each entry under Sessions has a type (check-in, co
 
 **Done when:** a Mass with a start and an end shows both on the public page and is not called a talk; an end at or before the start is refused; a talk with a speaker still shows as a talk; a stored session with no type looks as it did.
 
+### WP-112 More session types
+
+The type list under Sessions is now check-in, breakfast, welcome, conference, talk, panel discussion, workshop, poster session, break, lunch, tour, prayer, confession, Mass, reception, dinner, closing remarks and other. The list is `SESSION_KIND_KEYS` in `src/lib/crm/session-rules.ts`. There is no migration, and stored sessions keep their type.
+
+- "Other" is for anything not in the list. It needs a title, and the public page shows the title without a type.
+- A session of type workshop is in the program, at its time. The separate "Workshops" section still lists only what is added as a Course under Website, so enter a workshop in one place, not both.
+
+**Done when:** a lunch with a start and an end shows both on the public page; an "Other" without a title is refused, and with one shows no type, whether or not it has a time; every stored session looks as it did.
+
 ---
 
 ## Data quality and reach
