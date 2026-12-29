@@ -80,7 +80,7 @@ function PublicPage() {
             program: page.program,
             speakerLineup: page.speakerLineup,
             calendar_href: calendar,
-            sessionStarts: page.sessionStarts,
+            sessionFacts: page.sessionFacts,
             programTimeZone: page.programTimeZone,
             register_href: page.bookRegistration && page.slug ? `/p/${page.slug}/register` : undefined,
             section_order: page.section_order,
