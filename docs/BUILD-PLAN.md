@@ -1016,6 +1016,18 @@ An editor lists cost and logistics under "Cost and logistics" on any event's pag
 
 **Done when:** an entry with details shows and one without does not; a changed ticket price shows without editing the entry; a viewer can read the list but not change it; a page with no entries is unchanged.
 
+### WP-111 Session types and end times
+
+On a conference's event page, each entry under Sessions has a type (check-in, conference, Mass, dinner or talk), a start and an end. They are entered when the session is added, or later on its card, in the event's time zone. The type is `event_sessions.kind_key` (migration 0042); a session saved without one is a talk, as before. The end goes in the existing `event_sessions.ends_at`.
+
+- The public program shows the start and end, and the type unless the title already says it. Only a talk links to an abstract or can be a keynote.
+- Days are still used only when every session has a start (WP-13). Until then each card shows its own day, time and type.
+- Only times are asked for. The day is the conference's own, from Starts under Planning. A conference of several days also asks which of its days; one with no start asks for a date.
+- If the conference moves to another day, each session stays where it was saved and its card says so. Saving the session moves it.
+- An end needs a start and must be after it, on the same day. The end may be blank.
+
+**Done when:** a Mass with a start and an end shows both on the public page and is not called a talk; an end at or before the start is refused; a talk with a speaker still shows as a talk; a stored session with no type looks as it did.
+
 ---
 
 ## Data quality and reach

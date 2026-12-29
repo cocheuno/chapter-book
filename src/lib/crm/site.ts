@@ -14,12 +14,13 @@ import { publicAboutFields, publicSummaryFields } from "./announcement-html";
 import { CHAPTER_TIME_ZONE, isPastItem, orderEvents, todayIn, withWhenText } from "./dates";
 import { parseHomeSections, pickTopItem, serializeHomeSections } from "./homepage-rules";
 import { onPublicShelf } from "./shelf";
-import { type SpeakerRecord } from "./conference-page";
+import { type SessionFacts, type SpeakerRecord } from "./conference-page";
 import { canonicalTheme, themeProblem } from "./page-theme";
 import { parseSectionOrder, serializeSectionOrder } from "./section-order";
 import { canonicalDetailPaths, eventPageLink } from "./event-link";
 import type { PublicDetail } from "./event-detail-rules";
 import { readPublicDetails } from "./event-details";
+import { sessionKind } from "./session-rules";
 import { siteImageSrc, sniffSiteImage } from "./site-image";
 import { releaseUnusedImage } from "./site-image-release";
 import { AI_CONFERENCE_SLUG, AI_CONFERENCE_TITLE, DEFAULT_SITE, SITE_KINDS, type SiteKind } from "./site-seed";
@@ -661,8 +662,8 @@ async function readPublicPage(
   const found = rows[0];
   if (!found) return null;
   const page = withWhenText(found);
-  const noTimes: { sessionStarts: Record<string, string>; programTimeZone: string | null } = {
-    sessionStarts: {},
+  const noTimes: { sessionFacts: Record<string, SessionFacts>; programTimeZone: string | null } = {
+    sessionFacts: {},
     programTimeZone: null,
   };
   const siblings = await sql<{
@@ -735,20 +736,24 @@ async function readPublicPage(
       speaker_id: string | null;
       site_item_id: string | null;
       starts_at: string | null;
+      ends_at: string | null;
+      kind_key: string | null;
       timezone: string | null;
     }>`
       select s.speaker_id, s.site_item_id,
         to_char(s.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as starts_at,
-        e.timezone
+        to_char(s.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ends_at,
+        s.kind_key, e.timezone
       from event_sessions s
       join events e on e.id = s.event_id
       where e.public_item_id = ${page.id} and e.chapter_id = ${chapterId}
     `;
-    const sessionStarts: Record<string, string> = {};
+    const sessionFacts: Record<string, SessionFacts> = {};
     for (const link of links) {
-      if (!link.site_item_id || !link.starts_at) continue;
-      const previous = sessionStarts[link.site_item_id];
-      if (!previous || link.starts_at < previous) sessionStarts[link.site_item_id] = link.starts_at;
+      if (!link.site_item_id) continue;
+      const previous = sessionFacts[link.site_item_id];
+      if (previous?.startsAt && (!link.starts_at || link.starts_at >= previous.startsAt)) continue;
+      sessionFacts[link.site_item_id] = { startsAt: link.starts_at, endsAt: link.ends_at, kind: sessionKind(link.kind_key) };
     }
     const programTimeZone = links[0]?.timezone ?? null;
     const speakerLineup: SpeakerRecord[] = people.map((person) => ({
@@ -760,7 +765,7 @@ async function readPublicPage(
         .filter((link) => link.speaker_id === person.id && link.site_item_id)
         .map((link) => link.site_item_id as string),
     }));
-  return { ...page, canonicalSlug: null, program, eventPage, speakerLineup, sessionStarts, programTimeZone, bookRegistration, details };
+  return { ...page, canonicalSlug: null, program, eventPage, speakerLineup, sessionFacts, programTimeZone, bookRegistration, details };
 }
 
 /** Dated published event for the calendar file. No sign-in. Reads only. */

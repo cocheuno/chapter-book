@@ -15,6 +15,7 @@ import {
   saveConferenceVenue,
 } from "@/lib/crm/conference-public";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/lib/crm/format";
+import { conferenceDays, SESSION_KINDS, sessionKind, sessionKindLabel, type SessionKind } from "@/lib/crm/session-rules";
 import { uploadSiteImage } from "@/lib/crm/site";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -23,9 +24,16 @@ import { toast } from "sonner";
 type Desk = Awaited<ReturnType<typeof getConferenceDesk>>;
 type DeskPage = NonNullable<Desk["page"]>;
 
-export function ConferencePublicEditor({ eventId }: { eventId: string }) {
+export function ConferencePublicEditor({
+  eventId,
+  startsAt,
+  endsAt,
+}: {
+  eventId: string;
+  startsAt: string | null;
+  endsAt: string | null;
+}) {
   const [desk, setDesk] = useState<Desk | null>(null);
-  const [sessionTitle, setSessionTitle] = useState("");
   const [speakerName, setSpeakerName] = useState("");
 
   function load() {
@@ -39,6 +47,7 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
 
   if (!desk) return <p className="text-muted">Opening the conference…</p>;
   const page = desk.page;
+  const days = conferenceDays(startsAt, endsAt, desk.timeZone);
   const lineup = lineupFromSpeakers(
     desk.speakers.map((speaker) => ({
       name: speaker.name,
@@ -139,25 +148,8 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
 
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="font-display text-xl">Sessions</h2>
-        <p className="mt-1 text-sm text-ink-soft">The program. Choose a speaker from the list above for each session. Give every session a start time to show the program by day.</p>
-        <form
-          className="mt-3 flex flex-col gap-2 sm:flex-row"
-          onSubmit={async (ev) => {
-            ev.preventDefault();
-            try {
-              await addConferenceSession({ data: { eventId, title: sessionTitle } });
-              setSessionTitle("");
-              load();
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Could not add the session");
-            }
-          }}
-        >
-          <Input value={sessionTitle} onChange={(e) => setSessionTitle(e.target.value)} placeholder="Session title" required />
-          <Button type="submit" variant="secondary">
-            Add session
-          </Button>
-        </form>
+        <p className="mt-1 text-sm text-ink-soft">The program. Choose a speaker from the list above for each session. Once every session has a start time, the public program is in time order under its day.</p>
+        <AddSessionForm eventId={eventId} days={days} timeZone={desk.timeZone} onAdded={load} />
         <ul className="mt-4 space-y-3">
           {desk.sessions.map((session) => (
             <SessionCard
@@ -166,6 +158,7 @@ export function ConferencePublicEditor({ eventId }: { eventId: string }) {
               session={session}
               speakers={desk.speakers}
               timeZone={desk.timeZone}
+              days={days}
               onChanged={() => load()}
             />
           ))}
@@ -380,22 +373,161 @@ function SpeakerCard({
   );
 }
 
+function KindSelect({ value, onChange }: { value: SessionKind; onChange: (kind: SessionKind) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(sessionKind(e.target.value))}>
+      {SESSION_KINDS.map((row) => (
+        <option key={row.key} value={row.key}>
+          {row.label}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+function savedTimes(session: Desk["sessions"][number], timeZone: string, withDay: boolean): string {
+  if (!session.starts_at) return "no start time yet";
+  const show = (iso: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, ...options }).format(new Date(iso));
+  const clock: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+  const start = show(session.starts_at, withDay ? { month: "short", day: "numeric", ...clock } : clock);
+  return session.ends_at ? `${start} to ${show(session.ends_at, clock)}` : start;
+}
+
+function dayName(day: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+}
+
+/** The day a session is on: the one chosen, or the conference's first day. */
+function chosenDay(days: string[], day: string): string {
+  return days.length === 0 || days.includes(day) ? day : days[0]!;
+}
+
+function dayTime(day: string, time: string, timeZone: string): string {
+  if (!time) return "";
+  if (!day) throw new Error("Choose the day.");
+  return fromDatetimeLocal(`${day}T${time}`, timeZone);
+}
+
+/** Nothing for a one-day conference: its sessions are on that day. */
+function DayField({ days, value, onChange }: { days: string[]; value: string; onChange: (day: string) => void }) {
+  if (days.length === 1) return null;
+  return (
+    <div className="sm:col-span-2">
+      <Field label="Day">
+        {days.length === 0 ? (
+          <Input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <Select value={chosenDay(days, value)} onChange={(e) => onChange(e.target.value)}>
+            {days.map((day) => (
+              <option key={day} value={day}>
+                {dayName(day)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    </div>
+  );
+}
+
+function AddSessionForm({
+  eventId,
+  days,
+  timeZone,
+  onAdded,
+}: {
+  eventId: string;
+  days: string[];
+  timeZone: string;
+  onAdded: () => void;
+}) {
+  const [day, setDay] = useState("");
+  const [kind, setKind] = useState<SessionKind>("check_in");
+  const [title, setTitle] = useState("");
+  const [starts, setStarts] = useState("");
+  const [ends, setEnds] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="mt-3 grid gap-3 sm:grid-cols-2"
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        setBusy(true);
+        try {
+          await addConferenceSession({
+            data: {
+              eventId,
+              kind,
+              title,
+              startsAt: dayTime(chosenDay(days, day), starts, timeZone),
+              endsAt: dayTime(chosenDay(days, day), ends, timeZone),
+            },
+          });
+          setTitle("");
+          setStarts("");
+          setEnds("");
+          onAdded();
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Could not add the session");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Field label="New session">
+        <KindSelect value={kind} onChange={setKind} />
+      </Field>
+      <Field label={kind === "talk" ? "Title" : "Title (optional)"}>
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={kind === "talk" ? "Title of the talk" : sessionKindLabel(kind)}
+          required={kind === "talk"}
+        />
+      </Field>
+      <DayField days={days} value={day} onChange={setDay} />
+      <Field label="Starts">
+        <Input type="time" value={starts} onChange={(e) => setStarts(e.target.value)} />
+      </Field>
+      <Field label="Ends">
+        <Input type="time" value={ends} onChange={(e) => setEnds(e.target.value)} />
+      </Field>
+      <div className="sm:col-span-2">
+        <Button type="submit" variant="secondary" disabled={busy}>
+          Add session
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function SessionCard({
   eventId,
   session,
   speakers,
   timeZone,
+  days,
   onChanged,
 }: {
   eventId: string;
   session: Desk["sessions"][number];
   speakers: Desk["speakers"];
   timeZone: string;
+  days: string[];
   onChanged: () => void;
 }) {
   const [title, setTitle] = useState(session.title);
   const [whenLabel, setWhenLabel] = useState(session.when_label ?? "");
-  const [startsLocal, setStartsLocal] = useState(session.starts_at ? toDatetimeLocal(session.starts_at, timeZone) : "");
+  const savedStart = session.starts_at ? toDatetimeLocal(session.starts_at, timeZone) : "";
+  const savedDay = savedStart.slice(0, 10);
+  const offDay = Boolean(savedDay) && days.length > 0 && !days.includes(savedDay);
+  const [day, setDay] = useState(savedDay);
+  const [starts, setStarts] = useState(savedStart.slice(11));
+  const [ends, setEnds] = useState(session.ends_at ? toDatetimeLocal(session.ends_at, timeZone).slice(11) : "");
+  const [kind, setKind] = useState<SessionKind>(sessionKind(session.kind_key));
   const [track, setTrack] = useState(session.track ?? "");
   const [room, setRoom] = useState(session.room ?? "");
   const [summary, setSummary] = useState(session.summary ?? "");
@@ -408,6 +540,14 @@ function SessionCard({
     <li className="rounded-lg border border-line p-3">
       <button type="button" className="min-h-11 w-full text-left" onClick={() => setOpen((value) => !value)}>
         <span className="font-medium">{session.title}</span>
+        <span className="mt-0.5 block text-sm text-ink-soft">
+          {sessionKindLabel(session.kind_key)} · {savedTimes(session, timeZone, days.length !== 1 || offDay)}
+        </span>
+        {offDay ? (
+          <span className="mt-0.5 block text-sm text-ink-soft">
+            Not on a day of the conference. Open and save it to move it to {dayName(days[0]!)}.
+          </span>
+        ) : null}
         {session.photoMissing ? (
           <span className="mt-0.5 block text-sm text-ink-soft">Photo missing — upload it again.</span>
         ) : null}
@@ -431,7 +571,9 @@ function SessionCard({
                   articleUrl,
                   featured,
                   speakerId,
-                  startsAt: startsLocal ? fromDatetimeLocal(startsLocal, timeZone) : "",
+                  startsAt: dayTime(chosenDay(days, day), starts, timeZone),
+                  endsAt: dayTime(chosenDay(days, day), ends, timeZone),
+                  kind,
                 },
               });
               toast.success("Session saved");
@@ -441,6 +583,9 @@ function SessionCard({
             }
           }}
         >
+          <Field label="Type">
+            <KindSelect value={kind} onChange={setKind} />
+          </Field>
           <Field label="Session title">
             <Input value={title} onChange={(e) => setTitle(e.target.value)} required />
           </Field>
@@ -454,12 +599,17 @@ function SessionCard({
               ))}
             </Select>
           </Field>
-          <Field label="When">
-            <Input value={whenLabel} onChange={(e) => setWhenLabel(e.target.value)} placeholder="9:30 a.m." />
-          </Field>
+          <DayField days={days} value={day} onChange={setDay} />
           <Field label="Starts">
-            <Input type="datetime-local" value={startsLocal} onChange={(e) => setStartsLocal(e.target.value)} />
-            <p className="mt-1 text-xs text-muted">Day and time. When every session has one, the public program is grouped by day.</p>
+            <Input type="time" value={starts} onChange={(e) => setStarts(e.target.value)} />
+          </Field>
+          <Field label="Ends">
+            <Input type="time" value={ends} onChange={(e) => setEnds(e.target.value)} />
+          </Field>
+          <p className="text-xs text-muted sm:col-span-2">Time zone: {timeZone}. The end may be left blank.</p>
+          <Field label="When, in words">
+            <Input value={whenLabel} onChange={(e) => setWhenLabel(e.target.value)} placeholder="Morning, time to come" />
+            <p className="mt-1 text-xs text-muted">Shown only while some session has no start time.</p>
           </Field>
           <Field label="Track">
             <Input value={track} onChange={(e) => setTrack(e.target.value)} placeholder="How it works" />
@@ -477,10 +627,12 @@ function SessionCard({
               <CopyPreview value={summary} />
             </Field>
           </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm">
-            <input type="checkbox" className="size-5" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />
-            Keynote
-          </label>
+          {kind === "talk" ? (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-5" checked={featured} onChange={(e) => setFeatured(e.target.checked)} />
+              Keynote
+            </label>
+          ) : null}
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <Button type="submit">Save session</Button>
             <Button

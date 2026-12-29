@@ -5,6 +5,7 @@
 
 import { todayIn } from "./dates.ts";
 import { slugify } from "./ids.ts";
+import { sessionKindLabel, type SessionKind } from "./session-rules.ts";
 import { siteImageSrc } from "./site-image.ts";
 
 export function chooseConferenceItem(
@@ -231,6 +232,9 @@ export function buildConferenceProgram(items: ConferenceItem[]): ConferenceProgr
   return { notices, keynotes, tracks, speakers, workshops, notes, topics };
 }
 
+/** What the book knows about a session beside its public words, by site item. */
+export type SessionFacts = { startsAt: string | null; endsAt: string | null; kind: SessionKind };
+
 export type ConferenceDay = {
   key: string;
   name: string;
@@ -262,31 +266,69 @@ function clockTime(when: Date, timeZone: string): string {
   return formatted.replace(/[\s\u202f]*AM$/, " a.m.").replace(/[\s\u202f]*PM$/, " p.m.");
 }
 
+/** "8:00 a.m. to 9:00 a.m.", or the start alone when there is no end. */
+function timeRange(facts: SessionFacts, timeZone: string): string {
+  if (!facts.startsAt) return "";
+  const start = clockTime(new Date(facts.startsAt), timeZone);
+  return facts.endsAt ? `${start} to ${clockTime(new Date(facts.endsAt), timeZone)}` : start;
+}
+
+/** The type beside a session. Blank for a talk, and when the title already says it. */
+function kindText(talk: ConferenceItem, facts: SessionFacts | undefined): string {
+  if (!facts || facts.kind === "talk") return "";
+  const label = sessionKindLabel(facts.kind);
+  return clean(talk.title).toLowerCase() === label.toLowerCase() ? "" : label;
+}
+
+/** The small line above a session when the program is grouped by day. */
+export function dayKicker(talk: ConferenceItem, time: string, facts: SessionFacts | undefined): string {
+  return [time, talk.featured ? "Keynote" : kindText(talk, facts), talk.featured ? "" : clean(talk.audience)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * The small line above a session while some session still has no start time.
+ * Undefined leaves the card as it was: the typed "When", or "Talk".
+ */
+export function undatedKicker(
+  talk: ConferenceItem,
+  facts: SessionFacts | undefined,
+  timeZone: string,
+): string | undefined {
+  if (!facts) return undefined;
+  const time =
+    clean(talk.when_label) ||
+    (facts.startsAt ? `${dayHeading(new Date(facts.startsAt), timeZone)}, ${timeRange(facts, timeZone)}` : "");
+  const kind = facts.kind === "talk" ? "" : sessionKindLabel(facts.kind);
+  return [time, kind].filter(Boolean).join(" · ") || undefined;
+}
+
 /**
  * Talks grouped by calendar day in the event's time zone.
  * Null when there are no talks, or when any talk has no start time, so the page stays as it is.
  */
 export function programDays(
   items: ConferenceItem[],
-  startsAt: Record<string, string>,
+  facts: Record<string, SessionFacts>,
   timeZone: string,
 ): ConferenceDay[] | null {
   const talks = items.filter((item) => item.kind === "article");
   if (talks.length === 0) return null;
-  if (talks.some((talk) => !startsAt[talk.id])) return null;
+  if (talks.some((talk) => !facts[talk.id]?.startsAt)) return null;
 
   const ordered = talks
     .map((talk, index) => ({
       talk,
       index,
-      instant: new Date(startsAt[talk.id]!).getTime(),
+      instant: new Date(facts[talk.id]!.startsAt!).getTime(),
     }))
     .sort((a, b) => a.instant - b.instant || a.index - b.index);
 
   const days: ConferenceDay[] = [];
   const byKey = new Map<string, ConferenceDay>();
   for (const entry of ordered) {
-    const when = new Date(startsAt[entry.talk.id]!);
+    const when = new Date(facts[entry.talk.id]!.startsAt!);
     const key = todayIn(timeZone, when);
     let day = byKey.get(key);
     if (!day) {
@@ -300,7 +342,7 @@ export function programDays(
       byKey.set(key, day);
       days.push(day);
     }
-    day.talks.push({ talk: entry.talk, time: clockTime(when, timeZone) });
+    day.talks.push({ talk: entry.talk, time: timeRange(facts[entry.talk.id]!, timeZone) });
   }
   days.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return days;

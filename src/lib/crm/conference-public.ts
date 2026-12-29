@@ -14,6 +14,7 @@ import { canWrite } from "./access";
 import { assertEditor, loadMember } from "./member";
 import { chooseConferenceItem } from "./conference-page";
 import { CHAPTER_TIME_ZONE } from "./dates";
+import { SESSION_KIND_KEYS, sessionKind, sessionKindLabel, sessionTimesProblem } from "./session-rules";
 import { siteImageSrc } from "./site-image";
 import { releaseUnusedImage } from "./site-image-release";
 
@@ -150,7 +151,13 @@ const sessionShape = z.object({
   featured: z.boolean().optional(),
   speakerId: z.string().optional(),
   startsAt: z.string().optional(),
+  endsAt: z.string().optional(),
+  kind: z.enum(SESSION_KIND_KEYS).optional(),
 });
+
+function isoOrBlank(value: Date | string | null | undefined): string {
+  return value ? new Date(value).toISOString().replace(/\.\d{3}Z$/, "Z") : "";
+}
 
 async function writeTalk(
   sql: Sql,
@@ -281,6 +288,8 @@ async function readConferenceDesk(
       featured: boolean;
       speaker_id: string | null;
       starts_at: string | null;
+      ends_at: string | null;
+      kind_key: string | null;
     }>`
       select s.id, s.title, s.room, s.when_label, s.track, s.public_speaker, s.summary, s.body, s.article_url,
         case when exists (
@@ -295,7 +304,9 @@ async function readConferenceDesk(
           )
         ) as photo_missing,
         s.featured, s.speaker_id,
-        to_char(s.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as starts_at
+        to_char(s.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as starts_at,
+        to_char(s.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ends_at,
+        s.kind_key
       from event_sessions s where s.event_id = ${eventId}
       order by s.sort_order, s.title
     `;
@@ -630,34 +641,37 @@ export const saveConferenceSession = createServerFn({ method: "POST" })
         featured: boolean;
         speaker_id: string | null;
         starts_at: Date | string | null;
+        ends_at: Date | string | null;
+        kind_key: string | null;
       }>`
         select title, room, when_label, track, public_speaker, summary, body, article_url,
-               image_id, featured, speaker_id, starts_at
+               image_id, featured, speaker_id, starts_at, ends_at, kind_key
         from event_sessions where id = ${data.sessionId} and event_id = ${data.eventId}
       `;
       const previous = previousRows[0];
+      const kind = data.kind ?? previous?.kind_key ?? null;
+      // Only a talk can be a keynote.
+      const featured = sessionKind(kind) === "talk" && (data.featured ?? false);
+      const prevStarts = isoOrBlank(previous?.starts_at);
+      const prevEnds = isoOrBlank(previous?.ends_at);
+      const nextStarts = data.startsAt === undefined ? prevStarts : data.startsAt.trim();
+      const nextEnds = data.endsAt === undefined ? prevEnds : data.endsAt.trim();
+      const problem = sessionTimesProblem(nextStarts, nextEnds);
+      if (problem) throw new Error(problem);
       await writeTalk(
         tx,
         m.chapterId,
         conferenceId,
         data.sessionId,
-        { ...data, speaker: speakerName ?? undefined, body: speakerBody ?? undefined, speakerId: speakerId ?? undefined },
+        { ...data, featured, speaker: speakerName ?? undefined, body: speakerBody ?? undefined, speakerId: speakerId ?? undefined },
         imageId,
       );
-      let nextStarts: string | null | undefined;
-      if (data.startsAt !== undefined) {
-        const value = data.startsAt.trim();
-        if (value && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(value)) {
-          throw new Error("That start time is not valid.");
-        }
-        nextStarts = value || null;
-        await tx`
-          update event_sessions set starts_at = ${nextStarts}::timestamptz
-          where id = ${data.sessionId} and event_id = ${data.eventId}
-        `;
-      }
       await tx`
-        update event_sessions set speaker_id = ${speakerId}
+        update event_sessions set
+          speaker_id = ${speakerId},
+          starts_at = ${nextStarts || null}::timestamptz,
+          ends_at = ${nextEnds || null}::timestamptz,
+          kind_key = ${kind}
         where id = ${data.sessionId} and event_id = ${data.eventId}
       `;
       const old = previous?.image_id ?? null;
@@ -673,7 +687,7 @@ export const saveConferenceSession = createServerFn({ method: "POST" })
           body: speakerBody?.trim() || null,
           article_url: data.articleUrl?.trim() || null,
           image_id: imageId,
-          featured: data.featured ?? false,
+          featured,
           speaker_id: speakerId,
         };
         const changed = changedFields(previous, next, [
@@ -689,16 +703,9 @@ export const saveConferenceSession = createServerFn({ method: "POST" })
           "featured",
           "speaker_id",
         ]);
-        if (nextStarts !== undefined) {
-          const prevIso =
-            previous.starts_at instanceof Date
-              ? previous.starts_at.toISOString()
-              : previous.starts_at
-                ? new Date(previous.starts_at).toISOString()
-                : "";
-          const nextIso = nextStarts ? new Date(nextStarts).toISOString() : "";
-          if (prevIso !== nextIso) changed.push("starts_at");
-        }
+        if (prevStarts !== isoOrBlank(nextStarts)) changed.push("starts_at");
+        if (prevEnds !== isoOrBlank(nextEnds)) changed.push("ends_at");
+        if (sessionKind(previous.kind_key) !== sessionKind(kind)) changed.push("kind_key");
         if (changed.length) {
           await recordAudit(tx, {
             chapterId: m.chapterId,
@@ -716,10 +723,25 @@ export const saveConferenceSession = createServerFn({ method: "POST" })
 
 export const addConferenceSession = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ eventId: z.string(), title: z.string().min(1) }).parse)
+  .validator(
+    z.object({
+      eventId: z.string(),
+      title: z.string().optional(),
+      kind: z.enum(SESSION_KIND_KEYS).optional(),
+      startsAt: z.string().optional(),
+      endsAt: z.string().optional(),
+    }).parse,
+  )
   .handler(async ({ context, data }) => {
     const m = await loadMember(context.userId);
     assertEditor(m.role);
+    const kind = data.kind ?? "talk";
+    const title = data.title?.trim() || (kind === "talk" ? "" : sessionKindLabel(kind));
+    if (!title) throw new Error("Give the talk a title.");
+    const startsAt = data.startsAt?.trim() ?? "";
+    const endsAt = data.endsAt?.trim() ?? "";
+    const problem = sessionTimesProblem(startsAt, endsAt);
+    if (problem) throw new Error(problem);
     return withTransaction(async (tx) => {
       await requireConference(tx, m.chapterId, data.eventId);
       const conferenceId = await ensurePublicItem(tx, m.chapterId, data.eventId);
@@ -728,10 +750,12 @@ export const addConferenceSession = createServerFn({ method: "POST" })
       `;
       const sessionId = nid();
       await tx`
-        insert into event_sessions (id, event_id, title, sort_order)
-        values (${sessionId}, ${data.eventId}, ${data.title.trim()}, ${(max[0]?.n ?? 0) + 1})
+        insert into event_sessions (id, event_id, title, sort_order, starts_at, ends_at, kind_key)
+        values (
+          ${sessionId}, ${data.eventId}, ${title}, ${(max[0]?.n ?? 0) + 1},
+          ${startsAt || null}::timestamptz, ${endsAt || null}::timestamptz, ${kind}
+        )
       `;
-      const title = data.title.trim();
       await writeTalk(
         tx,
         m.chapterId,

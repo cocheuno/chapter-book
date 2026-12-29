@@ -1,9 +1,12 @@
 import {
   buildConferenceProgram,
+  dayKicker,
   lineupFromSpeakers,
   pieceHref,
   programDays,
+  undatedKicker,
   type ConferenceItem,
+  type SessionFacts,
   type SpeakerRecord,
 } from "@/lib/crm/conference-page";
 import { themeFrameStyle } from "@/lib/crm/page-theme";
@@ -24,17 +27,13 @@ export type ConferencePageData = ConferenceItem & {
   program: ConferenceItem[];
   speakerLineup?: SpeakerRecord[];
   calendar_href?: string | null;
-  sessionStarts?: Record<string, string>;
+  sessionFacts?: Record<string, SessionFacts>;
   programTimeZone?: string | null;
   register_href?: string | null;
   section_order?: string | null;
   theme?: string | null;
   details?: PublicDetail[];
 };
-
-function clean(value: string | null | undefined): string {
-  return (value ?? "").replace(/\s+/g, " ").trim();
-}
 
 function initial(name: string) {
   const ch = name.trim().charAt(0).toUpperCase();
@@ -70,7 +69,10 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
   const details = page.details ?? [];
   const venuePhoto = siteImageSrc(page.image_id);
   const hasProgram = program.keynotes.length + program.tracks.length + program.workshops.length > 0;
-  const days = programDays(page.program, page.sessionStarts ?? {}, page.programTimeZone || CHAPTER_TIME_ZONE);
+  const facts = page.sessionFacts ?? {};
+  const timeZone = page.programTimeZone || CHAPTER_TIME_ZONE;
+  const days = programDays(page.program, facts, timeZone);
+  const isTalk = (talk: ConferenceItem) => (facts[talk.id]?.kind ?? "talk") === "talk";
   const topics = days
     ? [
         ...days.map((day) => ({ name: day.name, anchor: day.anchor })),
@@ -187,7 +189,8 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
                     <TalkCard
                       key={talk.id}
                       talk={talk}
-                      kicker={[time, talk.featured ? "Keynote" : clean(talk.audience)].filter(Boolean).join(" · ")}
+                      kicker={dayKicker(talk, time, facts[talk.id])}
+                      isTalk={isTalk(talk)}
                       showWhen={false}
                     />
                   ))}
@@ -211,7 +214,13 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
                   <h3 className="font-display text-2xl">{track.name}</h3>
                   <ul className="mt-4 grid gap-4 sm:grid-cols-2">
                     {track.talks.map((talk) => (
-                      <TalkCard key={talk.id} talk={talk} />
+                      <TalkCard
+                        key={talk.id}
+                        talk={talk}
+                        kicker={undatedKicker(talk, facts[talk.id], timeZone)}
+                        showWhen={false}
+                        isTalk={isTalk(talk)}
+                      />
                     ))}
                   </ul>
                 </div>
@@ -399,12 +408,15 @@ function TalkCard({
   talk,
   kicker,
   showWhen = true,
+  isTalk = true,
 }: {
   talk: ConferenceItem;
   kicker?: string;
   showWhen?: boolean;
+  isTalk?: boolean;
 }) {
-  const href = pieceHref(talk);
+  // Check-in, Mass and dinner have no abstract to read.
+  const href = isTalk ? pieceHref(talk) : null;
   return (
     <li className="flex flex-col rounded-xl border border-line bg-surface p-5">
       <p className="text-xs tracking-wide text-bronze uppercase">{kicker || talk.when_label || "Talk"}</p>

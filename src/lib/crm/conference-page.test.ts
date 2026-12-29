@@ -7,6 +7,9 @@ import {
   lineupFromSpeakers,
   pieceHref,
   programDays,
+  dayKicker,
+  undatedKicker,
+  type SessionFacts,
   speakerCardText,
   type ConferenceItem,
 } from "./conference-page.ts";
@@ -200,6 +203,12 @@ describe("conference program", () => {
   });
 });
 
+const at = (startsAt: string, endsAt: string | null = null, kind: SessionFacts["kind"] = "talk"): SessionFacts => ({
+  startsAt,
+  endsAt,
+  kind,
+});
+
 describe("programDays", () => {
   const zone = "America/Chicago";
 
@@ -229,8 +238,8 @@ describe("programDays", () => {
       programDays(
         talks,
         {
-          a: "2027-04-15T14:30:00Z",
-          c: "2027-04-17T15:00:00Z",
+          a: at("2027-04-15T14:30:00Z"),
+          c: at("2027-04-17T15:00:00Z"),
         },
         zone,
       ),
@@ -250,11 +259,11 @@ describe("programDays", () => {
         item({ id: "news", kind: "announcement", title: "A notice" }),
       ],
       {
-        open: "2027-04-15T14:30:00Z",
-        late: "2027-04-16T04:30:00Z",
-        noon: "2027-04-16T17:00:00Z",
-        sat: "2027-04-17T15:00:00Z",
-        workshop: "2027-04-15T14:30:00Z",
+        open: at("2027-04-15T14:30:00Z"),
+        late: at("2027-04-16T04:30:00Z"),
+        noon: at("2027-04-16T17:00:00Z"),
+        sat: at("2027-04-17T15:00:00Z"),
+        workshop: at("2027-04-15T14:30:00Z"),
       },
       zone,
     );
@@ -308,8 +317,8 @@ describe("programDays", () => {
         item({ id: "earlier", kind: "article", title: "Earlier" }),
       ],
       {
-        later: "2027-04-16T17:00:00Z",
-        earlier: "2027-04-16T15:00:00Z",
+        later: at("2027-04-16T17:00:00Z"),
+        earlier: at("2027-04-16T15:00:00Z"),
       },
       zone,
     );
@@ -317,5 +326,35 @@ describe("programDays", () => {
       days?.[0]?.talks.map((row) => row.talk.id),
       ["earlier", "later"],
     );
+  });
+});
+
+describe("session lines on the public program", () => {
+  const zone = "America/Chicago";
+  const start = "2027-04-16T13:00:00Z";
+  const end = "2027-04-16T14:00:00Z";
+
+  it("shows the start and the end", () => {
+    const days = programDays([item({ id: "a", kind: "article", title: "Check-in" })], { a: at(start, end, "check_in") }, zone);
+    assert.equal(days?.[0]?.talks[0]?.time, "8:00 a.m. to 9:00 a.m.");
+  });
+
+  it("names the type unless the title already does, and leaves a talk as it was", () => {
+    const mass = item({ id: "m", kind: "article", title: "Votive Mass" });
+    assert.equal(dayKicker(mass, "5:00 p.m.", at(start, null, "mass")), "5:00 p.m. · Mass");
+    const dinner = item({ id: "d", kind: "article", title: "dinner" });
+    assert.equal(dayKicker(dinner, "6:00 p.m.", at(start, null, "dinner")), "6:00 p.m.");
+    const talk = item({ id: "t", kind: "article", title: "Opening", audience: "Parish" });
+    assert.equal(dayKicker(talk, "9:00 a.m.", at(start)), "9:00 a.m. · Parish");
+    assert.equal(dayKicker({ ...talk, featured: true }, "9:00 a.m.", at(start)), "9:00 a.m. · Keynote");
+  });
+
+  it("before every session has a time, shows the typed words, or the session's own time, and its type", () => {
+    const mass = item({ id: "m", kind: "article", title: "Mass" });
+    assert.equal(undatedKicker(mass, at(start, end, "mass"), zone), "Friday, April 16, 8:00 a.m. to 9:00 a.m. · Mass");
+    assert.equal(undatedKicker({ ...mass, when_label: "Evening" }, at(start, end, "mass"), zone), "Evening · Mass");
+    const bare = item({ id: "t", kind: "article", title: "Opening" });
+    assert.equal(undatedKicker(bare, { startsAt: null, endsAt: null, kind: "talk" }, zone), undefined);
+    assert.equal(undatedKicker(bare, undefined, zone), undefined);
   });
 });

@@ -434,7 +434,7 @@ function EventInner() {
         ) : null}
       </section>
 
-      {!isGold ? <ConferencePublicEditor key={eventId} eventId={eventId} /> : null}
+      {!isGold ? <ConferencePublicEditor key={eventId} eventId={eventId} startsAt={e.starts_at} endsAt={e.ends_at} /> : null}
 
       {isGold ? (
       <section className="rounded-xl border border-line bg-surface p-4">
