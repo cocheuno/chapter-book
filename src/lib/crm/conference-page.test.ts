@@ -357,4 +357,11 @@ describe("session lines on the public program", () => {
     assert.equal(undatedKicker(bare, { startsAt: null, endsAt: null, kind: "talk" }, zone), undefined);
     assert.equal(undatedKicker(bare, undefined, zone), undefined);
   });
+
+  it("never says Other", () => {
+    const signing = item({ id: "o", kind: "article", title: "Book signing" });
+    assert.equal(dayKicker(signing, "3:00 p.m.", at(start, null, "other")), "3:00 p.m.");
+    assert.equal(undatedKicker(signing, at(start, null, "other"), zone), "Friday, April 16, 8:00 a.m.");
+    assert.equal(undatedKicker(signing, { startsAt: null, endsAt: null, kind: "other" }, zone), undefined);
+  });
 });

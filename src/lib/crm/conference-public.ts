@@ -14,7 +14,7 @@ import { canWrite } from "./access";
 import { assertEditor, loadMember } from "./member";
 import { chooseConferenceItem } from "./conference-page";
 import { CHAPTER_TIME_ZONE } from "./dates";
-import { SESSION_KIND_KEYS, sessionKind, sessionKindLabel, sessionTimesProblem } from "./session-rules";
+import { kindNeedsTitle, SESSION_KIND_KEYS, sessionKind, sessionKindLabel, sessionTimesProblem } from "./session-rules";
 import { siteImageSrc } from "./site-image";
 import { releaseUnusedImage } from "./site-image-release";
 
@@ -736,8 +736,8 @@ export const addConferenceSession = createServerFn({ method: "POST" })
     const m = await loadMember(context.userId);
     assertEditor(m.role);
     const kind = data.kind ?? "talk";
-    const title = data.title?.trim() || (kind === "talk" ? "" : sessionKindLabel(kind));
-    if (!title) throw new Error("Give the talk a title.");
+    const title = data.title?.trim() || (kindNeedsTitle(kind) ? "" : sessionKindLabel(kind));
+    if (!title) throw new Error(kind === "talk" ? "Give the talk a title." : "Give the session a title.");
     const startsAt = data.startsAt?.trim() ?? "";
     const endsAt = data.endsAt?.trim() ?? "";
     const problem = sessionTimesProblem(startsAt, endsAt);

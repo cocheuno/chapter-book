@@ -2,15 +2,48 @@
 
 import { toDatetimeLocal } from "./format.ts";
 
-export const SESSION_KIND_KEYS = ["check_in", "conference", "mass", "dinner", "talk"] as const;
+/** In the order the desk lists them. The keys are stored, so a key is never renamed or removed. */
+export const SESSION_KIND_KEYS = [
+  "check_in",
+  "breakfast",
+  "welcome",
+  "conference",
+  "talk",
+  "panel",
+  "workshop",
+  "poster_session",
+  "break",
+  "lunch",
+  "tour",
+  "prayer",
+  "confession",
+  "mass",
+  "reception",
+  "dinner",
+  "closing",
+  "other",
+] as const;
 export type SessionKind = (typeof SESSION_KIND_KEYS)[number];
 
 const LABELS: Record<SessionKind, string> = {
   check_in: "Check-in",
+  breakfast: "Breakfast",
+  welcome: "Welcome",
   conference: "Conference",
-  mass: "Mass",
-  dinner: "Dinner",
   talk: "Talk",
+  panel: "Panel discussion",
+  workshop: "Workshop",
+  poster_session: "Poster session",
+  break: "Break",
+  lunch: "Lunch",
+  tour: "Tour",
+  prayer: "Prayer",
+  confession: "Confession",
+  mass: "Mass",
+  reception: "Reception",
+  dinner: "Dinner",
+  closing: "Closing remarks",
+  other: "Other",
 };
 
 export const SESSION_KINDS = SESSION_KIND_KEYS.map((key) => ({ key, label: LABELS[key] }));
@@ -22,6 +55,17 @@ export function sessionKind(key: string | null | undefined): SessionKind {
 
 export function sessionKindLabel(key: string | null | undefined): string {
   return LABELS[sessionKind(key)];
+}
+
+/** The type as the public program names it. Blank for a talk, and for "Other", whose title says what it is. */
+export function publicKindLabel(key: string | null | undefined): string {
+  const kind = sessionKind(key);
+  return kind === "talk" || kind === "other" ? "" : LABELS[kind];
+}
+
+/** A talk or an "Other" has to be given a title. Any other type is its own title when none is typed. */
+export function kindNeedsTitle(kind: SessionKind): boolean {
+  return kind === "talk" || kind === "other";
 }
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;

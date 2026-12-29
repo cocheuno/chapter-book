@@ -415,11 +415,12 @@ function TalkCard({
   showWhen?: boolean;
   isTalk?: boolean;
 }) {
-  // Check-in, Mass and dinner have no abstract to read.
+  // Only a talk has an abstract to read.
   const href = isTalk ? pieceHref(talk) : null;
+  const line = kicker || talk.when_label || (isTalk ? "Talk" : "");
   return (
     <li className="flex flex-col rounded-xl border border-line bg-surface p-5">
-      <p className="text-xs tracking-wide text-bronze uppercase">{kicker || talk.when_label || "Talk"}</p>
+      {line ? <p className="text-xs tracking-wide text-bronze uppercase">{line}</p> : null}
       <h4 className="mt-1 font-display text-xl">{talk.title}</h4>
       {showWhen && kicker && talk.when_label ? <p className="mt-1 text-sm text-muted">{talk.when_label}</p> : null}
       {talk.subtitle ? <p className="mt-2 text-sm text-ink-soft">{talk.subtitle}</p> : null}

@@ -15,7 +15,14 @@ import {
   saveConferenceVenue,
 } from "@/lib/crm/conference-public";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/lib/crm/format";
-import { conferenceDays, SESSION_KINDS, sessionKind, sessionKindLabel, type SessionKind } from "@/lib/crm/session-rules";
+import {
+  conferenceDays,
+  kindNeedsTitle,
+  SESSION_KINDS,
+  sessionKind,
+  sessionKindLabel,
+  type SessionKind,
+} from "@/lib/crm/session-rules";
 import { uploadSiteImage } from "@/lib/crm/site";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -480,12 +487,12 @@ function AddSessionForm({
       <Field label="New session">
         <KindSelect value={kind} onChange={setKind} />
       </Field>
-      <Field label={kind === "talk" ? "Title" : "Title (optional)"}>
+      <Field label={kindNeedsTitle(kind) ? "Title" : "Title (optional)"}>
         <Input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={kind === "talk" ? "Title of the talk" : sessionKindLabel(kind)}
-          required={kind === "talk"}
+          placeholder={kind === "talk" ? "Title of the talk" : kind === "other" ? "What it is" : sessionKindLabel(kind)}
+          required={kindNeedsTitle(kind)}
         />
       </Field>
       <DayField days={days} value={day} onChange={setDay} />

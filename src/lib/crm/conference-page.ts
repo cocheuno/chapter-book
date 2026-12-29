@@ -5,7 +5,7 @@
 
 import { todayIn } from "./dates.ts";
 import { slugify } from "./ids.ts";
-import { sessionKindLabel, type SessionKind } from "./session-rules.ts";
+import { publicKindLabel, type SessionKind } from "./session-rules.ts";
 import { siteImageSrc } from "./site-image.ts";
 
 export function chooseConferenceItem(
@@ -273,10 +273,9 @@ function timeRange(facts: SessionFacts, timeZone: string): string {
   return facts.endsAt ? `${start} to ${clockTime(new Date(facts.endsAt), timeZone)}` : start;
 }
 
-/** The type beside a session. Blank for a talk, and when the title already says it. */
+/** The type beside a session. Blank for a talk or "Other", and when the title already says it. */
 function kindText(talk: ConferenceItem, facts: SessionFacts | undefined): string {
-  if (!facts || facts.kind === "talk") return "";
-  const label = sessionKindLabel(facts.kind);
+  const label = facts ? publicKindLabel(facts.kind) : "";
   return clean(talk.title).toLowerCase() === label.toLowerCase() ? "" : label;
 }
 
@@ -300,8 +299,7 @@ export function undatedKicker(
   const time =
     clean(talk.when_label) ||
     (facts.startsAt ? `${dayHeading(new Date(facts.startsAt), timeZone)}, ${timeRange(facts, timeZone)}` : "");
-  const kind = facts.kind === "talk" ? "" : sessionKindLabel(facts.kind);
-  return [time, kind].filter(Boolean).join(" · ") || undefined;
+  return [time, publicKindLabel(facts.kind)].filter(Boolean).join(" · ") || undefined;
 }
 
 /**

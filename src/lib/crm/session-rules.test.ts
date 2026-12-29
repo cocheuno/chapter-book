@@ -1,13 +1,52 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conferenceDays, SESSION_KINDS, sessionKind, sessionKindLabel, sessionTimesProblem } from "./session-rules.ts";
+import {
+  conferenceDays,
+  kindNeedsTitle,
+  publicKindLabel,
+  SESSION_KINDS,
+  sessionKind,
+  sessionKindLabel,
+  sessionTimesProblem,
+} from "./session-rules.ts";
 
 describe("session types", () => {
-  it("offers the five types in the order of the day", () => {
+  it("offers each type once, starting with check-in and ending with Other", () => {
     assert.deepEqual(
       SESSION_KINDS.map((kind) => kind.label),
-      ["Check-in", "Conference", "Mass", "Dinner", "Talk"],
+      [
+        "Check-in",
+        "Breakfast",
+        "Welcome",
+        "Conference",
+        "Talk",
+        "Panel discussion",
+        "Workshop",
+        "Poster session",
+        "Break",
+        "Lunch",
+        "Tour",
+        "Prayer",
+        "Confession",
+        "Mass",
+        "Reception",
+        "Dinner",
+        "Closing remarks",
+        "Other",
+      ],
     );
+  });
+
+  it("keeps the types already stored", () => {
+    for (const key of ["check_in", "conference", "mass", "dinner", "talk"]) assert.equal(sessionKind(key), key);
+  });
+
+  it("asks for a title only for a talk and for Other, which the public page does not name", () => {
+    const keys = SESSION_KINDS.map((kind) => kind.key);
+    assert.deepEqual(keys.filter(kindNeedsTitle), ["talk", "other"]);
+    assert.deepEqual(keys.filter((key) => !publicKindLabel(key)), ["talk", "other"]);
+    assert.equal(publicKindLabel("lunch"), "Lunch");
+    assert.equal(publicKindLabel(null), "");
   });
 
   it("treats a session with no type, or an unknown one, as a talk", () => {
@@ -15,6 +54,7 @@ describe("session types", () => {
     assert.equal(sessionKind("picnic"), "talk");
     assert.equal(sessionKindLabel(undefined), "Talk");
     assert.equal(sessionKindLabel("mass"), "Mass");
+    assert.equal(sessionKindLabel("lunch"), "Lunch");
   });
 });
 
