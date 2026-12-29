@@ -18,6 +18,8 @@ import { type SpeakerRecord } from "./conference-page";
 import { canonicalTheme, themeProblem } from "./page-theme";
 import { parseSectionOrder, serializeSectionOrder } from "./section-order";
 import { canonicalDetailPaths, eventPageLink } from "./event-link";
+import type { PublicDetail } from "./event-detail-rules";
+import { readPublicDetails } from "./event-details";
 import { siteImageSrc, sniffSiteImage } from "./site-image";
 import { releaseUnusedImage } from "./site-image-release";
 import { AI_CONFERENCE_SLUG, AI_CONFERENCE_TITLE, DEFAULT_SITE, SITE_KINDS, type SiteKind } from "./site-seed";
@@ -677,7 +679,7 @@ async function readPublicPage(
     const canonicalPath = canonicalDetailPaths(siblings).get(page.id);
     const canonicalSlug = canonicalPath?.startsWith("/p/") ? canonicalPath.slice(3) : null;
     if (canonicalSlug && canonicalSlug !== page.slug) {
-      return { ...page, canonicalSlug, program: [] as SiteItemRow[], eventPage: null, speakerLineup: [] as SpeakerRecord[], ...noTimes, bookRegistration: false };
+      return { ...page, canonicalSlug, program: [] as SiteItemRow[], eventPage: null, speakerLineup: [] as SpeakerRecord[], ...noTimes, bookRegistration: false, details: [] as PublicDetail[] };
     }
     const bookRows = await sql<{ use_book_registration: boolean }>`
       select rp.use_book_registration
@@ -699,8 +701,9 @@ async function readPublicPage(
       shelf,
       gatherings.find((gathering) => gathering.id === page.gathering_id)?.public_item_id ?? null,
     );
+    const details = await readPublicDetails(sql, chapterId, page.id);
     if (page.layout !== "conference") {
-      return { ...page, canonicalSlug: null, program: [] as SiteItemRow[], eventPage, speakerLineup: [] as SpeakerRecord[], ...noTimes, bookRegistration };
+      return { ...page, canonicalSlug: null, program: [] as SiteItemRow[], eventPage, speakerLineup: [] as SpeakerRecord[], ...noTimes, bookRegistration, details };
     }
     const program = await sql<SiteItemRow>`
       select id, kind, title, subtitle, summary, url, location, when_label, audience, featured, published, sort_order, slug, body, layout, conference_id,
@@ -757,7 +760,7 @@ async function readPublicPage(
         .filter((link) => link.speaker_id === person.id && link.site_item_id)
         .map((link) => link.site_item_id as string),
     }));
-  return { ...page, canonicalSlug: null, program, eventPage, speakerLineup, sessionStarts, programTimeZone, bookRegistration };
+  return { ...page, canonicalSlug: null, program, eventPage, speakerLineup, sessionStarts, programTimeZone, bookRegistration, details };
 }
 
 /** Dated published event for the calendar file. No sign-in. Reads only. */

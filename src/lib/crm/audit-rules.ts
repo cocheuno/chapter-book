@@ -29,6 +29,10 @@ export const AUDIT_ACTIONS: Record<string, { label: string; group: AuditGroup }>
   conference_session_added: { label: "Session added", group: "website" },
   conference_session_saved: { label: "Session saved", group: "website" },
   conference_session_removed: { label: "Session removed", group: "website" },
+  event_detail_added: { label: "Cost and logistics entry added", group: "website" },
+  event_detail_saved: { label: "Cost and logistics entry saved", group: "website" },
+  event_detail_moved: { label: "Cost and logistics entry moved", group: "website" },
+  event_detail_removed: { label: "Cost and logistics entry removed", group: "website" },
   event_web_page_set: { label: "Event web page set", group: "website" },
   homepage_saved: { label: "Homepage saved", group: "website" },
   site_items_reordered: { label: "Website list reordered", group: "website" },
@@ -161,6 +165,10 @@ export function auditSummary(action: string, detail: Record<string, unknown> | n
     case "conference_session_added":
     case "conference_session_saved":
     case "conference_session_removed":
+    case "event_detail_added":
+    case "event_detail_saved":
+    case "event_detail_moved":
+    case "event_detail_removed":
       return text(row.name || row.title);
     case "registration_setup_saved":
     case "ticket_price_changed":

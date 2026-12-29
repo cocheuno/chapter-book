@@ -1,7 +1,8 @@
-/** Order of the six blocks on a conference web page. A null database value means this order. */
+/** Order of the blocks on a conference web page. A null database value means this order. */
 
 export const CONFERENCE_SECTIONS = [
   { key: "program", label: "Program (agenda)" },
+  { key: "logistics", label: "Cost and logistics" },
   { key: "speakers", label: "Speakers" },
   { key: "workshops", label: "Workshops" },
   { key: "notes", label: "Practical notes" },
@@ -24,7 +25,10 @@ export function sectionLabel(key: ConferenceSectionKey): string {
   return key;
 }
 
-/** Split a saved list, drop unknown and repeated keys, then append anything missing. */
+/**
+ * Split a saved list, drop unknown and repeated keys, then append anything missing.
+ * An order saved before Cost and logistics existed gets it right after the program.
+ */
 export function parseSectionOrder(text: string | null | undefined): ConferenceSectionKey[] {
   const seen = new Set<ConferenceSectionKey>();
   const ordered: ConferenceSectionKey[] = [];
@@ -38,7 +42,9 @@ export function parseSectionOrder(text: string | null | undefined): ConferenceSe
     }
   }
   for (const key of DEFAULT_ORDER) {
-    if (!seen.has(key)) ordered.push(key);
+    if (seen.has(key)) continue;
+    if (key === "logistics") ordered.splice(ordered.indexOf("program") + 1, 0, key);
+    else ordered.push(key);
   }
   return ordered;
 }

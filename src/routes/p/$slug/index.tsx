@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound, redirect } from "@tanstack/react-router";
 import { BookOpen } from "lucide-react";
 import { ConferencePage } from "@/components/conference-page";
+import { EventDetails } from "@/components/event-details";
 import { PublicCopy } from "@/components/public-copy";
 import { calendarHref } from "@/lib/crm/calendar-file";
 import { pageHead } from "@/lib/crm/page-head";
@@ -84,6 +85,7 @@ function PublicPage() {
             register_href: page.bookRegistration && page.slug ? `/p/${page.slug}/register` : undefined,
             section_order: page.section_order,
             theme: page.theme,
+            details: page.details,
           }}
         />
       </>
@@ -146,6 +148,12 @@ function PublicPage() {
             </a>
           ) : null}
           <PublicCopy text={source} className="text-lg leading-relaxed text-ink-soft" />
+          {page.details.length > 0 ? (
+            <section id="logistics" className="scroll-mt-20">
+              <h2 className="font-display text-2xl">Cost and Logistics</h2>
+              <EventDetails details={page.details} />
+            </section>
+          ) : null}
           {page.url ? (
             <p>
               <a

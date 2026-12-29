@@ -33,6 +33,7 @@ export const EXPORT_PLAN: readonly ExportEntry[] = [
   { file: "event_slots.csv", table: "event_slots", scope: { via: "events", fk: "event_id" } },
   { file: "event_sessions.csv", table: "event_sessions", scope: { via: "events", fk: "event_id" } },
   { file: "event_speakers.csv", table: "event_speakers", scope: { via: "events", fk: "event_id" } },
+  { file: "event_details.csv", table: "event_details", scope: "chapter" },
   { file: "program_pieces.csv", table: "program_pieces", scope: { via: "events", fk: "event_id" } },
   { file: "event_links.csv", table: "event_links", scope: { via: "events", fk: "event_id_a" } },
   { file: "participations.csv", table: "participations", scope: "chapter" },

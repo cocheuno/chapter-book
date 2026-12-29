@@ -6,6 +6,7 @@ import { Gated } from "@/components/gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { EventDetailsEditor } from "@/components/event-details-editor";
 import { ConferencePublicEditor } from "@/components/conference-public-editor";
 import { checklistPlan, missingChecklistItems } from "@/lib/crm/checklist";
 import { ADMISSIONS, hatLabel, OCCASIONS } from "@/lib/crm/constants";
@@ -469,6 +470,13 @@ function EventInner() {
         </form>
       </section>
       ) : null}
+
+      <EventDetailsEditor
+        key={`details-${eventId}`}
+        eventId={eventId}
+        canEdit={data.role !== "viewer"}
+        pageSlug={webPage?.published ? webPage.slug : null}
+      />
 
       <div className="flex flex-wrap gap-2">
         <Button

@@ -1005,6 +1005,17 @@ An editor sets a conference's start and end, date and time, under Planning on it
 
 **Done when:** 8:00 AM to 8:00 PM saves and shows again unchanged, and the calendar file carries both; an end at or before the start is refused; a viewer sees no form; a Gold Mass page is unchanged.
 
+### WP-110 Cost and logistics for an event
+
+An editor lists cost and logistics under "Cost and logistics" on any event's page on the Events desk: a heading of their choice and the details under it, in any order. They are kept in `event_details` (migration 0041) and show as "Cost and Logistics" on that event's public page, for a conference and for an ordinary event page. Nothing shows until an entry has details, so every page is unchanged until an editor adds one.
+
+- "Add ticket prices" shows the tickets on sale and their prices, read from Registration setup each time the page opens. Prices are not typed a second time.
+- On a conference page the section comes after the program. On the Events desk it is below Sessions, or below Program for a Gold Mass. Website, "Page sections", moves it.
+- In plain text, a typed web address becomes a link.
+- "Clone for next year" does not copy the entries. The full export has them in `event_details.csv`.
+
+**Done when:** an entry with details shows and one without does not; a changed ticket price shows without editing the entry; a viewer can read the list but not change it; a page with no entries is unchanged.
+
 ---
 
 ## Data quality and reach
