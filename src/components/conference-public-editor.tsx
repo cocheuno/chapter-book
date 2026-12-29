@@ -155,7 +155,7 @@ export function ConferencePublicEditor({
 
       <section className="rounded-xl border border-line bg-surface p-4">
         <h2 className="font-display text-xl">Sessions</h2>
-        <p className="mt-1 text-sm text-ink-soft">The program. Choose a speaker from the list above for each session. Once every session has a start time, the public program is in time order under its day.</p>
+        <p className="mt-1 text-sm text-ink-soft">The program, listed by start time. A session with no start time is listed last. Choose a speaker from the list above for each session. Once every session has a start time, the public program is in time order under its day.</p>
         <AddSessionForm eventId={eventId} days={days} timeZone={desk.timeZone} onAdded={load} />
         <ul className="mt-4 space-y-3">
           {desk.sessions.map((session) => (

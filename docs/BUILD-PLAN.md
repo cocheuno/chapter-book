@@ -1037,6 +1037,12 @@ The type list under Sessions is now check-in, breakfast, welcome, conference, ta
 
 **Done when:** a lunch with a start and an end shows both on the public page; an "Other" without a title is refused, and with one shows no type, whether or not it has a time; every stored session looks as it did.
 
+### WP-113 Sessions in time order
+
+The Sessions list on a conference's event page is in order of start time, so a session added late, such as lunch, takes its place in the day. Sessions that start together are in title order, as in the public program. A session with no start comes last, in the order it was added. Only the order of that list changes: nothing stored is rewritten, there is no migration, and the public page is as it was.
+
+**Done when:** a lunch added after a dinner is listed before it at once; changing a start moves the session; one with no start is last; the public page is unchanged.
+
 ---
 
 ## Data quality and reach
