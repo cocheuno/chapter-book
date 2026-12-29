@@ -27,6 +27,7 @@ const EXPECTED: { file: string; table: string; scope: string }[] = [
   ["event_slots.csv", "event_slots", "events/event_id"],
   ["event_sessions.csv", "event_sessions", "events/event_id"],
   ["event_speakers.csv", "event_speakers", "events/event_id"],
+  ["event_details.csv", "event_details", "chapter"],
   ["program_pieces.csv", "program_pieces", "events/event_id"],
   ["event_links.csv", "event_links", "events/event_id_a"],
   ["participations.csv", "participations", "chapter"],

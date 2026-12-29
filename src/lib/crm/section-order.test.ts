@@ -20,6 +20,7 @@ describe("conference section order", () => {
         ["notes", "Practical notes"],
         ["about", "The gathering"],
         ["visit", "When and where"],
+        ["logistics", "Cost and logistics"],
       ],
     );
   });
@@ -39,7 +40,21 @@ describe("conference section order", () => {
       "workshops",
       "notes",
       "visit",
+      "logistics",
     ]);
+  });
+
+  it("puts cost and logistics after when and where in an order saved without it", () => {
+    assert.deepEqual(parseSectionOrder("about,visit,speakers,program,workshops,notes"), [
+      "about",
+      "visit",
+      "logistics",
+      "speakers",
+      "program",
+      "workshops",
+      "notes",
+    ]);
+    assert.equal(parseSectionOrder("logistics,about")[0], "logistics");
   });
 
   it("drops unknown and repeated keys", () => {
@@ -50,6 +65,7 @@ describe("conference section order", () => {
       "workshops",
       "notes",
       "visit",
+      "logistics",
     ]);
   });
 
@@ -60,13 +76,13 @@ describe("conference section order", () => {
 
   it("stores a custom order as a comma list", () => {
     const keys = parseSectionOrder("about,speakers,program");
-    assert.equal(serializeSectionOrder(keys), "about,speakers,program,workshops,notes,visit");
+    assert.equal(serializeSectionOrder(keys), "about,speakers,program,workshops,notes,visit,logistics");
   });
 
   it("does not move the first section up or the last section down", () => {
     const keys = [...defaults];
     assert.deepEqual(moveSection(keys, "program", "up"), defaults);
-    assert.deepEqual(moveSection(keys, "visit", "down"), defaults);
+    assert.deepEqual(moveSection(keys, "logistics", "down"), defaults);
     assert.deepEqual(keys, defaults);
   });
 
@@ -78,6 +94,7 @@ describe("conference section order", () => {
       "notes",
       "about",
       "visit",
+      "logistics",
     ]);
     assert.deepEqual(moveSection(defaults, "notes", "down"), [
       "program",
@@ -86,6 +103,7 @@ describe("conference section order", () => {
       "about",
       "notes",
       "visit",
+      "logistics",
     ]);
   });
 });

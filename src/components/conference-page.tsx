@@ -11,7 +11,9 @@ import { parseSectionOrder } from "@/lib/crm/section-order";
 import type { CSSProperties } from "react";
 import { CHAPTER_TIME_ZONE } from "@/lib/crm/dates";
 import { siteImageSrc } from "@/lib/crm/site-image";
+import { EventDetails } from "@/components/event-details";
 import { PublicCopy, PublicText } from "@/components/public-copy";
+import type { PublicDetail } from "@/lib/crm/event-detail-rules";
 import { excerptText } from "@/lib/crm/announcement-html";
 
 export type ConferencePageData = ConferenceItem & {
@@ -27,6 +29,7 @@ export type ConferencePageData = ConferenceItem & {
   register_href?: string | null;
   section_order?: string | null;
   theme?: string | null;
+  details?: PublicDetail[];
 };
 
 function clean(value: string | null | undefined): string {
@@ -64,6 +67,7 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
   const program = buildConferenceProgram(page.program);
   const speakers = page.speakerLineup?.length ? lineupFromSpeakers(page.speakerLineup, page.program) : program.speakers;
   const register = page.register_href ?? pieceHref({ url: page.url });
+  const details = page.details ?? [];
   const venuePhoto = siteImageSrc(page.image_id);
   const hasProgram = program.keynotes.length + program.tracks.length + program.workshops.length > 0;
   const days = programDays(page.program, page.sessionStarts ?? {}, page.programTimeZone || CHAPTER_TIME_ZONE);
@@ -353,6 +357,13 @@ export function ConferencePage({ page }: { page: ConferencePageData }) {
                 className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-ink px-5 text-sm font-medium text-paper sm:w-auto"
               />
             ) : null}
+          </section>
+            );
+          if (key === "logistics" && details.length > 0)
+            return (
+          <section key={key} id="logistics" className="scroll-mt-20">
+            <h2 className="font-display text-3xl" style={headingStyle}>Cost and Logistics</h2>
+            <EventDetails details={details} />
           </section>
             );
           return null;
