@@ -1040,7 +1040,7 @@ function WebsiteInner() {
                   ) : null}
                   {item.kind === "article" && item.conference_id ? (
                     <Badge>
-                      Talk on {data.items.find((row) => row.id === item.conference_id)?.title ?? "the conference"}
+                      Session at {data.items.find((row) => row.id === item.conference_id)?.title ?? "the conference"}
                     </Badge>
                   ) : null}
                   {item.kind === "article" && item.conference_id && item.on_shelf === false ? (
