@@ -308,7 +308,7 @@ async function readConferenceDesk(
         to_char(s.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ends_at,
         s.kind_key
       from event_sessions s where s.event_id = ${eventId}
-      order by s.sort_order, s.title
+      order by s.starts_at nulls last, case when s.starts_at is null then s.sort_order end, s.title
     `;
     const speakers = await sql<{
       id: string;
