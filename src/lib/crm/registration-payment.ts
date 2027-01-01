@@ -8,8 +8,8 @@ import { newMailStatus, sendSoon } from "@/lib/mail/outbox";
 import { conferenceLines, type ConferenceInfo } from "@/lib/payments/conference-text";
 import {
   pageUrlFromConfirmation,
-  paymentReceivedSubject,
-  paymentReceivedText,
+  registeredSubject,
+  registeredText,
   type PaymentMethod,
 } from "@/lib/payments/confirmation-text";
 import { partReleases } from "@/lib/payments/registration-desk";
@@ -34,7 +34,7 @@ function isUniqueViolation(err: unknown): boolean {
   return /duplicate key|unique constraint|unique index|23505/i.test(msg);
 }
 
-function today(timeZone: string | null | undefined): string {
+export function chapterToday(timeZone: string | null | undefined): string {
   try {
     return todayIn(timeZone?.trim() || CHAPTER_TIME_ZONE);
   } catch {
@@ -43,8 +43,8 @@ function today(timeZone: string | null | undefined): string {
 }
 
 /**
- * What the event's public page says now. Read before the payment's transaction, and null on any
- * failure, so a problem with the page never stops a payment from being recorded.
+ * What the event's public page says now. Read before the transaction that saves a payment or a free
+ * registration, and null on any failure, so a problem with the page never stops either one.
  */
 export async function readConferenceInfo(chapterId: string, eventId: string): Promise<ConferenceInfo | null> {
   try {
@@ -293,14 +293,14 @@ export async function recordPayment(
       ) values (
         ${input.mailId}, ${chapterId}, ${"transactional"}, ${"registration_paid"},
         ${current.purchaser_email}, ${current.purchaser_name}, ${current.purchaser_person_id}, ${current.id},
-        ${paymentReceivedSubject(eventRow.title)},
-        ${paymentReceivedText({
+        ${registeredSubject(eventRow.title)},
+        ${registeredText({
           purchaserName: current.purchaser_name,
           amountCents,
           method,
           checkNumber,
           paymentId: stripePayment?.id ?? null,
-          paidOn: whenLabelFor(today(eventRow.chapter_timezone)) ?? "",
+          paidOn: whenLabelFor(chapterToday(eventRow.chapter_timezone)) ?? "",
           chapterName: eventRow.chapter_name,
           eventTitle: eventRow.title,
           code: current.code,
@@ -391,7 +391,7 @@ export async function applyStripePayment(payment: StripePayment): Promise<"paid"
       await tx`update stripe_events set error = ${title} where id = ${payment.eventId}`;
       await tx`
         insert into tasks (id, chapter_id, title, due_on, status, event_id, hat)
-        select ${nid()}, ${chapter.id}, ${title}, ${today(chapter.timezone)}::date, ${"open"},
+        select ${nid()}, ${chapter.id}, ${title}, ${chapterToday(chapter.timezone)}::date, ${"open"},
           ${target?.event_id ?? null}, ${"treasurer"}
         where not exists (select 1 from tasks where chapter_id = ${chapter.id} and title = ${title} and status = 'open')
       `;

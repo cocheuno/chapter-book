@@ -1230,3 +1230,9 @@ A person's page lists their events with the date and how they stand: attended, r
 ### WP-116 Payment messages for automatic payments
 
 What a payer reads no longer suggests that a person must record the payment first. The return page, the thank-you page, the sign-up email and the attendee app now say that a card payment is usually confirmed within a few minutes, or that something happens once the chapter receives the payment, which also holds for a check or cash. They still say not to pay twice, and the two pages shown after a card payment say when to contact the chapter. Only the wording changes.
+
+### WP-119 The same email for free registrations
+
+Someone whose registration is free gets the email a payer gets, as soon as they register: the thank-you, the receipt with $0.00 as the amount, the registration, and the event's public details. Only the lines about the payment differ. It replaces the short "You're registered" message, which nobody gets any more. There is no migration.
+
+**Done when:** a free sign-up sends one email with every section a payer's has; a sign-up that owes money still gets the request to pay first; a public page that cannot be read leaves the event details out and never stops the registration.
