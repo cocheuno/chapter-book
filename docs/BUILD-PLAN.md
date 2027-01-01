@@ -1043,6 +1043,21 @@ The Sessions list on a conference's event page is in order of start time, so a s
 
 **Done when:** a lunch added after a dinner is listed before it at once; changing a start moves the session; one with no start is last; the public page is unchanged.
 
+### WP-115 Attendee app, before the event
+
+A phone page for one event. It is off until an admin turns it on under "Attendee app" on the event page, so every page is unchanged until then. Settings are in `attendee_apps` (migration 0043).
+
+- `/p/<slug>/app` is open to anyone. It shows the program, speakers and news from the published page, and the directions, parking and map that an editor types on the desk. It is not listed by search engines.
+- `/a/<token>` is one attendee's own link. It adds "My ticket" and "People". Only the link's hash is kept, in `attendee_app_links`.
+- An attendee gets a link from the registration page (`/r/<token>`), which has a button for each attendee. That makes the purchaser able to open the app of everyone they registered. **Before private messages are built, a link must be claimed by its attendee, so that the purchaser cannot read their messages.**
+- On the Registrations desk, "New app link" makes a new link and ends the attendee's earlier ones.
+- The check-in code opens the check-in desk at that attendee. Staff scan it with a phone's camera while signed in. It is not the private link, and it gives an attendee nothing.
+- A registration awaiting payment opens the app without a check-in code or the people list. A cancelled, refunded or lapsed one opens nothing.
+- No one is in the people list until they join it. The list shows a name, two short answers, and an email only if that person ticks the box. Minors cannot join or see it.
+- Stars on sessions stay on the phone.
+
+**Done when:** with the app off, `/p/<slug>/app` is not found and the registration page is unchanged; a scanned code shows one attendee on the check-in desk; a person who did not join, a minor and an unpaid registration are not in the people list; a replaced link stops opening.
+
 ---
 
 ## Data quality and reach

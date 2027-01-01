@@ -45,6 +45,7 @@ import {
   uniqueEmails,
   type DeskFilter,
 } from "@/lib/payments/registration-desk";
+import { replaceAppLink } from "@/lib/crm/attendee-app";
 import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -385,7 +386,7 @@ function RegistrationsInner() {
             onClick={() => {
               if (
                 !window.confirm(
-                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, and guardians' phone and email? Names, tickets, payments, housing nights, and signed consent names and dates stay.",
+                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links and people-list entries? Names, tickets, payments, housing nights, and signed consent names and dates stay.",
                 )
               ) {
                 return;
@@ -423,6 +424,7 @@ function RegistrationsInner() {
             eventId={eventId}
             registration={registration}
             canEdit={canEdit}
+            appOn={data.event.appOn}
             busy={busy}
             renameId={renameId}
             givenName={givenName}
@@ -631,6 +633,7 @@ function RegistrationCard({
   eventId,
   registration,
   canEdit,
+  appOn,
   busy,
   renameId,
   givenName,
@@ -652,6 +655,7 @@ function RegistrationCard({
 }: {
   registration: Registration;
   canEdit: boolean;
+  appOn: boolean;
   busy: boolean;
   renameId: string | null;
   givenName: string;
@@ -684,6 +688,7 @@ function RegistrationCard({
   const [paperName, setPaperName] = useState("");
   const [paperPhone, setPaperPhone] = useState("");
   const [detailFor, setDetailFor] = useState<string | null>(null);
+  const [appLink, setAppLink] = useState<{ attendeeId: string; url: string } | null>(null);
   const [detail, setDetail] = useState<ConsentDetail | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState(() => formatCents(registration.totalCents));
@@ -1036,6 +1041,33 @@ function RegistrationCard({
               </div>
             ) : null}
             {linkFor === attendee.id ? <Input readOnly value={linkUrl} aria-label="Consent link" /> : null}
+            {appOn && canEdit && !attendee.cancelled ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (!window.confirm("Make a new app link for this attendee? Links they already have will stop working.")) {
+                    return;
+                  }
+                  void replaceAppLink({ data: { eventId, attendeeId: attendee.id } })
+                    .then(async (result) => {
+                      const url = `${window.location.origin}${result.path}`;
+                      setAppLink({ attendeeId: attendee.id, url });
+                      try {
+                        await navigator.clipboard.writeText(url);
+                        toast.success("App link copied. Send it only to this attendee.");
+                      } catch {
+                        toast.success("App link made. Copy it from the box below.");
+                      }
+                    })
+                    .catch((err) => toast.error(err instanceof Error ? err.message : "Could not make an app link"));
+                }}
+              >
+                New app link
+              </Button>
+            ) : null}
+            {appLink?.attendeeId === attendee.id ? <Input readOnly value={appLink.url} aria-label="App link" /> : null}
             {paperFor === attendee.id ? (
               <form
                 className="flex flex-wrap items-center gap-2"

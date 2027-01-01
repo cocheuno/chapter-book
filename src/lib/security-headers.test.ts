@@ -64,9 +64,11 @@ describe("security headers", () => {
 });
 
 describe("noStorePath", () => {
-  it("is true only for registration and consent link paths", () => {
+  it("is true only for registration, consent and attendee app link paths", () => {
     assert.equal(noStorePath("/r/abc"), true);
     assert.equal(noStorePath("/c/abc"), true);
+    assert.equal(noStorePath("/a/abc"), true);
+    assert.equal(noStorePath("/account"), false);
     assert.equal(noStorePath("/p/x"), false);
     assert.equal(noStorePath("/register"), false);
     assert.equal(noStorePath("/r"), false);

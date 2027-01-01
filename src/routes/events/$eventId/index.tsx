@@ -167,6 +167,9 @@ function EventInner() {
           <Link to="/events/$eventId/registrations" params={{ eventId }}>
             <Button variant="secondary">Registrations</Button>
           </Link>
+          <Link to="/events/$eventId/app" params={{ eventId }}>
+            <Button variant="secondary">Attendee app</Button>
+          </Link>
         </div>
       </header>
 
