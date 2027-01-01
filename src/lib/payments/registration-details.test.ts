@@ -20,6 +20,7 @@ import {
   personRoleKey,
   personTitles,
   readDetails,
+  transferredDetails,
   roomShareAnswer,
   storedDietary,
 } from "./registration-details.ts";
@@ -409,5 +410,21 @@ describe("attendeeAnswerCells", () => {
     assert.equal(named(attendeeAnswerCells(minor)).under_18, "Yes");
     assert.equal(named(attendeeAnswerCells(minor)).consent_on_file, "No");
     assert.equal(named(attendeeAnswerCells({ ...minor, consentOnFile: true })).consent_on_file, "Yes");
+  });
+});
+
+describe("transferredDetails", () => {
+  it("keeps only that the refund policy was accepted", () => {
+    const kept = transferredDetails({
+      ...blankDetails(),
+      title: "Dr.",
+      badgeName: "Bee",
+      dietaryTags: ["vegan"],
+      notes: "late",
+      housingInfo: true,
+      refundAcknowledged: true,
+    });
+    assert.deepEqual(kept, { ...blankDetails(), refundAcknowledged: true });
+    assert.equal(transferredDetails(null), null);
   });
 });

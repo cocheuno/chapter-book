@@ -10,6 +10,7 @@ import { issueConsentLink, readConsentDetail, recordPaperConsent } from "./conse
 import { lowerEmail, nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
 import { composePersonName } from "./names";
+import { moveTicket } from "./registration-transfer";
 import { cancelHeldMail, readConferenceInfo, recordPayment } from "./registration-payment";
 import {
   CHANGES_TASK_PREFIX,
@@ -734,6 +735,10 @@ export const renameAttendee = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const member = await editor(context.userId);
     return withTransaction(async (tx) => {
+      // As at sign-up: one change at a time to who holds a ticket for this event.
+      if (data.newHolder) {
+        await tx`select id from events where id = ${data.eventId} and chapter_id = ${member.chapterId} for update`;
+      }
       const rows = await tx<{
         id: string;
         given_name: string;
@@ -752,28 +757,40 @@ export const renameAttendee = createServerFn({ method: "POST" })
       `;
       const current = rows[0];
       if (!current) throw new Error("Attendee not found.");
-      const saved = await tx<{ id: string }>`
-        update registration_attendees set given_name = ${data.givenName}, family_name = ${data.familyName}
-        where id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
-        returning id
-      `;
-      if (!saved[0]) throw new Error("Attendee not found.");
-      if (data.newHolder) {
-        // The earlier holder's email, app links and app entry must not pass to the new one.
-        await tx`
-          update registration_attendees set email = ${lowerEmail(data.email)}
-          where id = ${current.id} and chapter_id = ${member.chapterId}
-        `;
-        await removeAppData(tx, member.chapterId, { attendeeId: current.id });
-      }
       const from = fullName(current.given_name, current.family_name);
       const to = fullName(data.givenName, data.familyName);
+      let personId = current.person_id;
+      let fromPersonId: string | null = null;
+      let task = `Registration ${current.code}: ${from} renamed to ${to}. Check the person record.`;
+      if (data.newHolder) {
+        if (personId) await completeChangesTask(tx, member.chapterId, data.eventId, personId);
+        const moved = await moveTicket(tx, {
+          chapterId: member.chapterId,
+          eventId: data.eventId,
+          attendeeId: current.id,
+          givenName: data.givenName,
+          familyName: data.familyName,
+          email: lowerEmail(data.email),
+        });
+        personId = moved.personId;
+        fromPersonId = moved.fromPersonId;
+        // The earlier holder is not named: this task belongs to the new person.
+        task = `Registration ${current.code}: the ticket now belongs to ${to}${
+          moved.nameOnly ? " (matched by name only)" : ""
+        }. Ask for dietary, accessibility and emergency contact details.`;
+      } else {
+        const saved = await tx<{ id: string }>`
+          update registration_attendees set given_name = ${data.givenName}, family_name = ${data.familyName}
+          where id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
+          returning id
+        `;
+        if (!saved[0]) throw new Error("Attendee not found.");
+      }
       await tx`
         insert into tasks (id, chapter_id, title, due_on, status, event_id, person_id, hat)
         values (
-          ${nid()}, ${member.chapterId},
-          ${`Registration ${current.code}: ${from} renamed to ${to}. Check the person record.`},
-          ${dueInSevenDays(member.timezone)}, ${"open"}, ${data.eventId}, ${current.person_id}, ${"secretary"}
+          ${nid()}, ${member.chapterId}, ${task},
+          ${dueInSevenDays(member.timezone)}, ${"open"}, ${data.eventId}, ${personId}, ${"secretary"}
         )
       `;
       await recordAudit(tx, {
@@ -782,7 +799,14 @@ export const renameAttendee = createServerFn({ method: "POST" })
         action: "attendee_renamed",
         entity: "registration_attendee",
         entityId: current.id,
-        detail: { code: current.code, from, to, eventId: data.eventId, newHolder: data.newHolder },
+        detail: {
+          code: current.code,
+          from,
+          to,
+          eventId: data.eventId,
+          newHolder: data.newHolder,
+          ...(fromPersonId ? { fromPersonId } : {}),
+        },
       });
       return { id: current.id };
     });

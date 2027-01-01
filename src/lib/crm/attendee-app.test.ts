@@ -57,10 +57,13 @@ describe("attendee app privacy", () => {
   it("is cleared when a ticket goes to a different person, and kept when a name is corrected", () => {
     const desk = read("registration-desk.ts");
     const rename = desk.slice(desk.indexOf("export const renameAttendee"), desk.indexOf("export const markRegistrationPaid"));
-    const transfer = rename.slice(rename.indexOf("if (data.newHolder) {"), rename.indexOf("const from ="));
-    assert.equal(transfer.includes("removeAppData(tx, member.chapterId, { attendeeId: current.id })"), true);
-    assert.equal(transfer.includes("set email = ${lowerEmail(data.email)}"), true);
-    assert.equal(rename.split("removeAppData(").length, 2);
+    assert.equal(rename.slice(rename.indexOf("if (data.newHolder) {\n        if (personId)"), rename.indexOf("} else {")).includes("moveTicket(tx, {"), true);
+    assert.equal(rename.includes("removeAppData("), false);
+    const move = read("registration-transfer.ts");
+    assert.equal(move.includes("await removeAppData(tx, chapterId, { attendeeId });"), true);
+    for (const field of ["dietary", "accessibility", "emergency_name", "emergency_phone", "badge_affiliation"]) {
+      assert.equal(move.includes(`${field} = null`), true, field);
+    }
   });
 
   it("is cleared by Forget and by the after-event purge", () => {

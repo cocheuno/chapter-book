@@ -954,8 +954,11 @@ function RegistrationCard({
                       aria-label="New person's email"
                     />
                     <p className="text-sm text-muted">
-                      The earlier person's email is removed from this ticket. Their attendee app link stops opening, and
-                      what they wrote and shared in the app is deleted, comments and photos included.
+                      The new person gets their own contact record: the one with this email, or a new one. The earlier
+                      person's email, badge name, affiliation, dietary and accessibility needs, emergency contact and
+                      other answers are removed from this ticket, so ask the new person for theirs. The earlier
+                      attendee app link stops opening, and what was written and shared in the app is deleted,
+                      comments and photos included.
                     </p>
                   </div>
                 ) : null}
