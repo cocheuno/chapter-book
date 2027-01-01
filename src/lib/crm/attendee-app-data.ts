@@ -26,6 +26,9 @@ export async function removeAppData(
   `;
   const ids = rows.map((row) => row.id);
   if (ids.length === 0) return;
+  // Their photos, and reports of their comments, go with the comments.
+  await tx`delete from attendee_comments where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
+  await tx`delete from attendee_comment_reports where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
   await tx`delete from attendee_app_links where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
   await tx`delete from attendee_profiles where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
 }

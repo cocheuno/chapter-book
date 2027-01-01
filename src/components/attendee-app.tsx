@@ -1,5 +1,6 @@
-import { CalendarDays, House, MapPin, Star, Ticket, Users } from "lucide-react";
+import { CalendarDays, House, MapPin, MessageCircle, Star, Ticket, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { AttendeeComments, EMPTY_DRAFT, type CommentDraft } from "@/components/attendee-comments";
 import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -20,6 +21,7 @@ const TABS = [
   { id: "home", label: "Home", icon: House },
   { id: "schedule", label: "Schedule", icon: CalendarDays },
   { id: "people", label: "People", icon: Users },
+  { id: "comments", label: "Comments", icon: MessageCircle },
   { id: "ticket", label: "Ticket", icon: Ticket },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -30,18 +32,48 @@ const link = "text-bronze underline underline-offset-2";
 /** One event on a phone. Without a private link, People and Ticket say how to get one. */
 export function AttendeeApp({ guide, me, token }: { guide: AppGuide; me: AppMe | null; token: string | null }) {
   const [tab, setTab] = useState<Tab>("home");
+  const [about, setAbout] = useState<string | null>(null);
+  const [draft, setDraft] = useState<CommentDraft>(EMPTY_DRAFT);
   const [profile, setProfile] = useState<AppProfile | null>(me?.profile ?? null);
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
       <main className="mx-auto max-w-lg space-y-6 px-4 pb-28 pt-6">
         {tab === "home" ? <Home guide={guide} me={me} onTicket={() => setTab("ticket")} /> : null}
-        {tab === "schedule" ? <Schedule guide={guide} /> : null}
+        {tab === "schedule" ? (
+          <Schedule
+            guide={guide}
+            onDiscuss={
+              guide.commentsOn
+                ? (id) => {
+                    setAbout(id);
+                    setTab("comments");
+                    window.scrollTo(0, 0);
+                  }
+                : null
+            }
+          />
+        ) : null}
         {tab === "people" ? (
           me && token && profile ? (
             <People me={me} token={token} profile={profile} onProfile={setProfile} />
           ) : (
             <NeedsLink title="People" what="see who is coming" />
+          )
+        ) : null}
+        {tab === "comments" ? (
+          me && token ? (
+            <AttendeeComments
+              guide={guide}
+              me={me}
+              token={token}
+              sessionId={about}
+              onSession={setAbout}
+              draft={draft}
+              onDraft={setDraft}
+            />
+          ) : (
+            <NeedsLink title="Comments" what="read and write comments" />
           )
         ) : null}
         {tab === "ticket" ? me ? <MyTicket guide={guide} me={me} /> : <NeedsLink title="My ticket" what="see your ticket" /> : null}
@@ -51,7 +83,7 @@ export function AttendeeApp({ guide, me, token }: { guide: AppGuide; me: AppMe |
         className="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="mx-auto flex max-w-lg">
-          {TABS.map(({ id, label, icon: Icon }) => (
+          {TABS.filter((item) => item.id !== "comments" || guide.commentsOn).map(({ id, label, icon: Icon }) => (
             <li key={id} className="flex-1">
               <button
                 type="button"
@@ -174,7 +206,7 @@ function Home({ guide, me, onTicket }: { guide: AppGuide; me: AppMe | null; onTi
   );
 }
 
-function Schedule({ guide }: { guide: AppGuide }) {
+function Schedule({ guide, onDiscuss }: { guide: AppGuide; onDiscuss: ((id: string) => void) | null }) {
   const storeKey = `attendee-app-saved:${guide.eventId}`;
   const [saved, setSaved] = useState<string[]>([]);
   const [mine, setMine] = useState(false);
@@ -229,6 +261,7 @@ function Schedule({ guide }: { guide: AppGuide }) {
                 session={session}
                 saved={saved.includes(session.id)}
                 onToggle={() => toggle(session.id)}
+                onDiscuss={onDiscuss && session.canSave ? () => onDiscuss(session.id) : null}
               />
             ))}
           </ul>
@@ -238,7 +271,17 @@ function Schedule({ guide }: { guide: AppGuide }) {
   );
 }
 
-function SessionCard({ session, saved, onToggle }: { session: AppSession; saved: boolean; onToggle: () => void }) {
+function SessionCard({
+  session,
+  saved,
+  onToggle,
+  onDiscuss,
+}: {
+  session: AppSession;
+  saved: boolean;
+  onToggle: () => void;
+  onDiscuss: (() => void) | null;
+}) {
   return (
     <li className={`${card} flex items-start gap-2`}>
       <div className="min-w-0 flex-1 space-y-1">
@@ -253,6 +296,12 @@ function SessionCard({ session, saved, onToggle }: { session: AppSession; saved:
             <summary className="cursor-pointer py-2 text-sm text-bronze">About this session</summary>
             <PublicCopy text={session.summary} className="mt-1 text-sm text-ink-soft" />
           </details>
+        ) : null}
+        {onDiscuss ? (
+          <button type="button" onClick={onDiscuss} className="inline-flex min-h-11 items-center gap-2 text-sm text-bronze">
+            <MessageCircle aria-hidden className="size-4" />
+            Comments
+          </button>
         ) : null}
       </div>
       {session.canSave ? (

@@ -386,7 +386,7 @@ function RegistrationsInner() {
             onClick={() => {
               if (
                 !window.confirm(
-                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links and people-list entries? Names, tickets, payments, housing nights, and signed consent names and dates stay.",
+                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links, people-list entries, comments and photos? Names, tickets, payments, housing nights, and signed consent names and dates stay.",
                 )
               ) {
                 return;

@@ -53,6 +53,7 @@ import { Route as PSlugAppRouteImport } from './routes/p/$slug/app'
 import { Route as PSlugCalendarDoticsRouteImport } from './routes/p/$slug/calendar[.]ics'
 import { Route as PSlugPaidRouteImport } from './routes/p/$slug/paid'
 import { Route as PSlugRegisterRouteImport } from './routes/p/$slug/register'
+import { Route as ATokenPhotoIdRouteImport } from './routes/a/$token/photo.$id'
 import { Route as PSlugSpeakersSpeakerRouteImport } from './routes/p/$slug/speakers/$speaker'
 
 const IndexRoute = IndexRouteImport.update({
@@ -278,6 +279,11 @@ const PSlugRegisterRoute = PSlugRegisterRouteImport.update({
   path: '/register',
   getParentRoute: () => PSlugRoute,
 } as any)
+const ATokenPhotoIdRoute = ATokenPhotoIdRouteImport.update({
+  id: '/a/$token/photo/$id',
+  path: '/a/$token/photo/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PSlugSpeakersSpeakerRoute = PSlugSpeakersSpeakerRouteImport.update({
   id: '/speakers/$speaker',
   path: '/speakers/$speaker',
@@ -329,6 +335,7 @@ export interface FileRoutesByFullPath {
   '/a/$token/': typeof ATokenIndexRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
+  '/a/$token/photo/$id': typeof ATokenPhotoIdRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
 }
 export interface FileRoutesByTo {
@@ -375,6 +382,7 @@ export interface FileRoutesByTo {
   '/a/$token': typeof ATokenIndexRoute
   '/events/$eventId': typeof EventsEventIdIndexRoute
   '/p/$slug': typeof PSlugIndexRoute
+  '/a/$token/photo/$id': typeof ATokenPhotoIdRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
 }
 export interface FileRoutesById {
@@ -423,6 +431,7 @@ export interface FileRoutesById {
   '/a/$token/': typeof ATokenIndexRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
+  '/a/$token/photo/$id': typeof ATokenPhotoIdRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
 }
 export interface FileRouteTypes {
@@ -472,6 +481,7 @@ export interface FileRouteTypes {
     | '/a/$token/'
     | '/events/$eventId/'
     | '/p/$slug/'
+    | '/a/$token/photo/$id'
     | '/p/$slug/speakers/$speaker'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -518,6 +528,7 @@ export interface FileRouteTypes {
     | '/a/$token'
     | '/events/$eventId'
     | '/p/$slug'
+    | '/a/$token/photo/$id'
     | '/p/$slug/speakers/$speaker'
   id:
     | '__root__'
@@ -565,6 +576,7 @@ export interface FileRouteTypes {
     | '/a/$token/'
     | '/events/$eventId/'
     | '/p/$slug/'
+    | '/a/$token/photo/$id'
     | '/p/$slug/speakers/$speaker'
   fileRoutesById: FileRoutesById
 }
@@ -608,6 +620,7 @@ export interface RootRouteChildren {
   EventsEventIdReportRoute: typeof EventsEventIdReportRoute
   ATokenIndexRoute: typeof ATokenIndexRoute
   EventsEventIdIndexRoute: typeof EventsEventIdIndexRoute
+  ATokenPhotoIdRoute: typeof ATokenPhotoIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -920,6 +933,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PSlugRegisterRouteImport
       parentRoute: typeof PSlugRoute
     }
+    '/a/$token/photo/$id': {
+      id: '/a/$token/photo/$id'
+      path: '/a/$token/photo/$id'
+      fullPath: '/a/$token/photo/$id'
+      preLoaderRoute: typeof ATokenPhotoIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/p/$slug/speakers/$speaker': {
       id: '/p/$slug/speakers/$speaker'
       path: '/speakers/$speaker'
@@ -990,6 +1010,7 @@ const rootRouteChildren: RootRouteChildren = {
   EventsEventIdReportRoute: EventsEventIdReportRoute,
   ATokenIndexRoute: ATokenIndexRoute,
   EventsEventIdIndexRoute: EventsEventIdIndexRoute,
+  ATokenPhotoIdRoute: ATokenPhotoIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

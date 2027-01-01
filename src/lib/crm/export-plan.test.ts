@@ -51,6 +51,7 @@ const EXPECTED: { file: string; table: string; scope: string }[] = [
   ["attendee_items.csv", "attendee_items", "registration_attendees/attendee_id"],
   ["attendee_apps.csv", "attendee_apps", "chapter"],
   ["attendee_profiles.csv", "attendee_profiles", "chapter"],
+  ["attendee_comments.csv", "attendee_comments", "chapter"],
   ["payments.csv", "payments", "chapter"],
   ["activity.csv", "audit_log", "chapter"],
 ].map(([file, table, scope]) => ({ file, table, scope }));

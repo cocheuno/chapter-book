@@ -73,6 +73,7 @@ export const EXPORT_PLAN: readonly ExportEntry[] = [
   },
   { file: "attendee_apps.csv", table: "attendee_apps", scope: "chapter" },
   { file: "attendee_profiles.csv", table: "attendee_profiles", scope: "chapter" },
+  { file: "attendee_comments.csv", table: "attendee_comments", scope: "chapter" },
   { file: "payments.csv", table: "payments", scope: "chapter" },
   { file: "activity.csv", table: "audit_log", scope: "chapter" },
 ];
@@ -92,6 +93,8 @@ export const EXCLUDED_TABLES: readonly string[] = [
   "stripe_events",
   "guardian_consents",
   "attendee_app_links",
+  "attendee_comment_photos",
+  "attendee_comment_reports",
   "site_images",
 ];
 
