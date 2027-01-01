@@ -1,6 +1,14 @@
-import { CalendarDays, House, MapPin, MessageCircle, Star, Ticket, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, House, Mail, MapPin, MessageCircle, Star, Ticket, Users } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AttendeeComments, EMPTY_DRAFT, type CommentDraft } from "@/components/attendee-comments";
+import {
+  Chat,
+  ConversationList,
+  MESSAGES_HASH,
+  NewLinkNote,
+  TurnOnMessages,
+  useConversations,
+} from "@/components/attendee-messages";
 import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -35,6 +43,20 @@ export function AttendeeApp({ guide, me, token }: { guide: AppGuide; me: AppMe |
   const [about, setAbout] = useState<string | null>(null);
   const [draft, setDraft] = useState<CommentDraft>(EMPTY_DRAFT);
   const [profile, setProfile] = useState<AppProfile | null>(me?.profile ?? null);
+  const [inbox, setInbox] = useState(false);
+  const [newLink, setNewLink] = useState(false);
+  const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const { conversations, failed, refresh, unread } = useConversations(token, me?.messages ?? false);
+
+  // Turning on messages moves the app to a new link, and back to this place.
+  useEffect(() => {
+    if (window.location.hash !== MESSAGES_HASH) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    setTab("people");
+    setInbox(true);
+    setNewLink(true);
+  }, []);
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
@@ -56,7 +78,75 @@ export function AttendeeApp({ guide, me, token }: { guide: AppGuide; me: AppMe |
         ) : null}
         {tab === "people" ? (
           me && token && profile ? (
-            <People me={me} token={token} profile={profile} onProfile={setProfile} />
+            chatWith && me.messages ? (
+              <Chat
+                key={chatWith.id}
+                token={token}
+                person={chatWith}
+                draft={drafts[chatWith.id] ?? ""}
+                onDraft={(text) => setDrafts((now) => ({ ...now, [chatWith.id]: text }))}
+                onBack={() => {
+                  setChatWith(null);
+                  setInbox(true);
+                  window.scrollTo(0, 0);
+                }}
+                onRead={refresh}
+              />
+            ) : (
+              <People
+                me={me}
+                token={token}
+                profile={profile}
+                onProfile={setProfile}
+                onMessage={(person) => {
+                  if (me.messages) setChatWith(person);
+                  else setInbox(true);
+                  window.scrollTo(0, 0);
+                }}
+                views={
+                  guide.messagesOn ? (
+                    <div className="flex gap-2" role="group" aria-label="What to show">
+                      <Button
+                        type="button"
+                        variant={inbox ? "secondary" : "primary"}
+                        aria-pressed={!inbox}
+                        onClick={() => setInbox(false)}
+                      >
+                        Who is coming
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={inbox ? "primary" : "secondary"}
+                        aria-pressed={inbox}
+                        onClick={() => setInbox(true)}
+                      >
+                        Messages{unread ? ` (${unread})` : ""}
+                      </Button>
+                    </div>
+                  ) : null
+                }
+                inbox={
+                  guide.messagesOn && inbox ? (
+                    me.messages ? (
+                      <>
+                        {newLink ? <NewLinkNote onClose={() => setNewLink(false)} /> : null}
+                        <ConversationList
+                          listed={profile.listed}
+                          conversations={conversations}
+                          failed={failed}
+                          onOpen={(person) => {
+                            setChatWith(person);
+                            window.scrollTo(0, 0);
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <TurnOnMessages token={token} />
+                    )
+                  ) : null
+                }
+              />
+            )
           ) : (
             <NeedsLink title="People" what="see who is coming" />
           )
@@ -90,13 +180,23 @@ export function AttendeeApp({ guide, me, token }: { guide: AppGuide; me: AppMe |
                 aria-current={tab === id ? "page" : undefined}
                 onClick={() => {
                   setTab(id);
+                  // Tapping People again leaves an open conversation.
+                  if (id === "people" && tab === "people") setChatWith(null);
                   window.scrollTo(0, 0);
                 }}
                 className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs font-medium ${
                   tab === id ? "text-bronze" : "text-muted"
                 }`}
               >
-                <Icon aria-hidden className="size-5" />
+                <span className="relative">
+                  <Icon aria-hidden className="size-5" />
+                  {id === "people" && unread ? (
+                    <span className="absolute -right-3 -top-1 min-w-4 rounded-full bg-bronze px-1 text-center text-[10px] leading-4 text-bronze-fg">
+                      {unread > 9 ? "9+" : unread}
+                      <span className="sr-only"> new messages</span>
+                    </span>
+                  ) : null}
+                </span>
                 {label}
               </button>
             </li>
@@ -369,19 +469,29 @@ function People({
   token,
   profile,
   onProfile,
+  onMessage,
+  views,
+  inbox,
 }: {
   me: AppMe;
   token: string;
   profile: AppProfile;
   onProfile: (profile: AppProfile) => void;
+  onMessage: (person: { id: string; name: string }) => void;
+  /** Buttons for the list and the messages, when the event has messages. */
+  views: ReactNode;
+  /** Shown in place of the list. */
+  inbox: ReactNode;
 }) {
   const [people, setPeople] = useState<AppPerson[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const allowed = me.access.people;
+  const listShown = !inbox;
 
+  // Read again on each return to the list: people join it and turn on messages all day.
   useEffect(() => {
-    if (!allowed) return;
+    if (!allowed || !listShown) return;
     let alive = true;
     listAppPeople({ data: { token } })
       .then((rows) => {
@@ -395,7 +505,7 @@ function People({
     return () => {
       alive = false;
     };
-  }, [allowed, token, profile]);
+  }, [allowed, listShown, token, profile]);
 
   const shown = useMemo(() => searchPeople(people ?? [], query), [people, query]);
 
@@ -411,9 +521,19 @@ function People({
       </>
     );
   }
+  if (inbox) {
+    return (
+      <>
+        <h1 className="font-display text-3xl">People</h1>
+        {views}
+        {inbox}
+      </>
+    );
+  }
   return (
     <>
       <h1 className="font-display text-3xl">People</h1>
+      {views}
       <ProfileForm me={me} token={token} profile={profile} onProfile={onProfile} />
       <section className="space-y-3">
         <h2 className="font-display text-xl">Who is coming</h2>
@@ -448,6 +568,17 @@ function People({
                 <a href={`mailto:${person.email}`} className={`block break-all py-2 ${link}`}>
                   {person.email}
                 </a>
+              ) : null}
+              {person.messages ? (
+                <button
+                  type="button"
+                  onClick={() => onMessage({ id: person.id, name: person.name })}
+                  aria-label={`Message ${person.name}`}
+                  className="inline-flex min-h-11 items-center gap-2 text-sm text-bronze"
+                >
+                  <Mail aria-hidden className="size-4" />
+                  Message
+                </button>
               ) : null}
             </li>
           ))}

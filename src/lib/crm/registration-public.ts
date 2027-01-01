@@ -1255,9 +1255,11 @@ export const getManagePage = createServerFn({ method: "GET" })
       family_name: string;
       is_minor: boolean;
       consent_on_file: boolean;
+      app_private: boolean;
       ticket_name: string | null;
     }>`
       select a.id, a.given_name, a.family_name, a.is_minor,
+        exists (select 1 from attendee_inboxes b where b.attendee_id = a.id and b.opened_at is not null) as app_private,
         exists (
           select 1 from guardian_consents g
           where g.attendee_id = a.id and g.chapter_id = a.chapter_id
@@ -1269,13 +1271,14 @@ export const getManagePage = createServerFn({ method: "GET" })
       where a.registration_id = ${row.id} and a.chapter_id = ${chapterId} and a.cancelled_at is null
       order by a.given_name, a.family_name, a.id, t.sort_order, t.name
     `;
-    const grouped = new Map<string, { id: string; name: string; tickets: string[]; needsConsent: boolean }>();
+    const grouped = new Map<string, { id: string; name: string; tickets: string[]; needsConsent: boolean; appPrivate: boolean }>();
     for (const person of people) {
       const current = grouped.get(person.id) ?? {
         id: person.id,
         name: `${person.given_name} ${person.family_name}`.trim(),
         tickets: [],
         needsConsent: Boolean(person.is_minor) && person.consent_on_file !== true,
+        appPrivate: person.app_private === true,
       };
       if (person.ticket_name) current.tickets.push(person.ticket_name);
       grouped.set(person.id, current);

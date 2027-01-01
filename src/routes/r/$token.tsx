@@ -141,7 +141,11 @@ function ManageRegistration() {
               ) : null}
               {page.appLinks ? (
                 <div className="space-y-2">
-                  {appLinks[person.id] ? (
+                  {person.appPrivate ? (
+                    <p className="text-sm text-ink-soft">
+                      {person.name} made their app private. If they lost their link, they can ask the chapter for a new one.
+                    </p>
+                  ) : appLinks[person.id] ? (
                     <div className="space-y-2">
                       <Input readOnly value={appLinks[person.id]} aria-label={`App link for ${person.name}`} />
                       <p className="text-sm text-ink-soft">

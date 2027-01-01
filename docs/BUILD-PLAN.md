@@ -1049,7 +1049,7 @@ A phone page for one event. It is off until an admin turns it on under "Attendee
 
 - `/p/<slug>/app` is open to anyone. It shows the program, speakers and news from the published page, and the directions, parking and map that an editor types on the desk. It is not listed by search engines.
 - `/a/<token>` is one attendee's own link. It adds "My ticket" and "People". Only the link's hash is kept, in `attendee_app_links`.
-- An attendee gets a link from the registration page (`/r/<token>`), which has a button for each attendee. That makes the purchaser able to open the app of everyone they registered. **Before private messages are built, a link must be claimed by its attendee, so that the purchaser cannot read their messages.**
+- An attendee gets a link from the registration page (`/r/<token>`), which has a button for each attendee. That makes the purchaser able to open the app of everyone they registered. That ends when the attendee turns on private messages (WP-120).
 - On the Registrations desk, "New app link" makes a new link and ends the attendee's earlier ones.
 - The check-in code opens the check-in desk at that attendee. Staff scan it with a phone's camera while signed in. It is not the private link, and it gives an attendee nothing.
 - A registration awaiting payment opens the app without a check-in code or the people list. A cancelled, refunded or lapsed one opens nothing.
@@ -1068,9 +1068,22 @@ Comments are off until an admin turns them on under "Attendee app" on the event 
 - The phone makes each photo smaller before it is sent. The server takes only JPEG, up to 350 KB, and removes the place, time and phone details. Photos are in the database, about 200 MB at most, and open only under a private link.
 - An attendee can delete their own comment and report someone else's. A reported comment stays up until staff remove it.
 - Editors see comments on the desk, reported ones first, can search them by name or words, and can remove them. A writer whose ticket is refunded or cancelled is marked. A removed comment cannot be brought back. The activity log says who removed one, not what it said.
-- The purchaser can still open the app of everyone they registered (see WP-115), so they could post under those names.
+- The purchaser can open the app of everyone they registered (see WP-115), so they could post under those names, until that person turns on private messages (WP-120).
 
 **Done when:** with comments off, the app is as it was in WP-115 and nothing can be posted; a minor and an unpaid registration cannot read comments or open a photo; a posted photo holds no location; a reported comment is first on the desk, and removing it removes its photos.
+
+### WP-120 Attendee app, private messages
+
+Messages are off until an admin turns them on under "Attendee app" on the event page. Until then the People tab is as it was. Turning them off hides them and deletes nothing. Tables are in migration 0045.
+
+- **Each attendee turns messages on for themselves.** That gives their app a new link and ends every earlier one, and the registration page can make no more. So whoever registered them cannot open their app or read their messages. Only "New app link" on the Registrations desk makes another. One gap stays: a purchaser who turns messages on in someone else's app, before that person does, writes under that name until staff make a new link.
+- **A new link from staff starts empty.** Its holder turns messages on again and sees nothing from before, so staff cannot read old messages by making a link.
+- Both people must be in the people list for a first message. Either can answer after that, even after leaving the list. Someone who gets no answer can send 3 messages. Other limits are in `attendee-message-rules.ts`: 60 messages and 10 new people an hour.
+- Either person can block the other. The blocked person sees the same words as when someone is away.
+- **Staff can read a conversation only if one of the two reports it.** They see what was written up to the report, and the activity log records that they read it. Closing the report ends their access. Staff can stop one attendee from sending, and allow it again.
+- The app looks for new messages while it is open. There are no phone notifications yet.
+
+**Done when:** with messages off, nothing shows and nothing can be sent; after an attendee turns messages on, the links made before do not open and the registration page offers none; a minor, an unpaid registration and a blocked person cannot write; the desk shows no message without an open report; Forget, a transfer and the after-event purge delete the messages.
 
 ---
 

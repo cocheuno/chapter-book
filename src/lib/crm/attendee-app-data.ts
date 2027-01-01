@@ -43,6 +43,19 @@ export async function removeAppData(
   // Their photos, and reports of their comments, go with the comments.
   await tx`delete from attendee_comments where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
   await tx`delete from attendee_comment_reports where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
+  await tx`
+    delete from attendee_messages
+    where chapter_id = ${chapterId} and (from_attendee_id = any(${ids}::text[]) or to_attendee_id = any(${ids}::text[]))
+  `;
+  await tx`
+    delete from attendee_message_reports
+    where chapter_id = ${chapterId} and (attendee_id = any(${ids}::text[]) or about_attendee_id = any(${ids}::text[]))
+  `;
+  await tx`
+    delete from attendee_message_blocks
+    where chapter_id = ${chapterId} and (attendee_id = any(${ids}::text[]) or blocked_attendee_id = any(${ids}::text[]))
+  `;
+  await tx`delete from attendee_inboxes where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
   await tx`delete from attendee_app_links where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
   await tx`delete from attendee_profiles where chapter_id = ${chapterId} and attendee_id = any(${ids}::text[])`;
 }

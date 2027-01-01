@@ -40,7 +40,8 @@ describe("attendee app privacy", () => {
   });
 
   it("stores only the hash of a link", () => {
-    const text = section("async function issueAppLink", "export const makeAppLink");
+    const link = read("attendee-app-link.ts");
+    const text = link.slice(link.indexOf("export async function issueAppLink"), link.indexOf("export async function requireEvent"));
     assert.equal(text.includes("${hashInviteToken(token)}"), true);
     assert.equal(text.includes("${token}, "), false);
   });

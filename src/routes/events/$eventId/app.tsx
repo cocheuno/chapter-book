@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CommentDesk } from "@/components/comment-desk";
 import { Crumbs } from "@/components/crumbs";
 import { Gated } from "@/components/gate";
+import { MessageDesk } from "@/components/message-desk";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { getAppDesk, saveAppDirections, setAttendeeApp } from "@/lib/crm/attendee-app";
@@ -163,6 +164,13 @@ function AppDesk({ eventId }: { eventId: string }) {
       <CommentDesk
         eventId={eventId}
         on={desk.commentsOn}
+        role={desk.role}
+        onChanged={async () => setDesk(await getAppDesk({ data: eventId }))}
+      />
+
+      <MessageDesk
+        eventId={eventId}
+        on={desk.messagesOn}
         role={desk.role}
         onChanged={async () => setDesk(await getAppDesk({ data: eventId }))}
       />
