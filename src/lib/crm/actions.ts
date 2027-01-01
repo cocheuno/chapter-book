@@ -33,7 +33,12 @@ import { readSafeEnvironment, safeEnvironmentView, withoutSafeEnvironment } from
 import { parseSegmentFilter, segmentWhere } from "./segment-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { seatsLeft } from "@/lib/payments/pricing";
-import { holdLapsed } from "@/lib/payments/registration-rules";
+import {
+  closedTicket,
+  closedTicketStops,
+  holdLapsed,
+  type ClosedTicket,
+} from "@/lib/payments/registration-rules";
 import { withAssignee, type AssigneeRow } from "./task-assign-rules";
 import { assertPersonOpen } from "./person-open";
 import { organizationForRole, personForRole, seesContactDetails } from "./viewer-rules";
@@ -1880,11 +1885,12 @@ export const listInvites = createServerFn({ method: "GET" })
     const throughRegistration = await sql<{
       id: string;
       attendee_id: string;
+      cancelled: boolean;
       status: string;
       created_at: string;
       hold_hours: number | string | null;
     }>`
-      select p.id, a.id as attendee_id, r.status,
+      select p.id, a.id as attendee_id, a.cancelled_at is not null as cancelled, r.status,
         to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at,
         rp.hold_hours
       from participations p
@@ -1898,10 +1904,16 @@ export const listInvites = createServerFn({ method: "GET" })
     const attendeeIds = new Map(throughRegistration.map((row) => [row.id, row.attendee_id]));
     const hidden = new Set<string>();
     const payment = new Map<string, "Paid" | "Awaiting payment" | "Free">();
+    const closed = new Map<string, ClosedTicket>();
     for (const row of throughRegistration) {
       const hours = row.hold_hours == null || row.hold_hours === "" ? null : Number(row.hold_hours);
       if (row.status === "pending" && holdLapsed(row.created_at, now, hours)) {
         hidden.add(row.id);
+        continue;
+      }
+      const why = closedTicket(row);
+      if (why) {
+        closed.set(row.id, why);
         continue;
       }
       const label = paymentStateLabel(row.status);
@@ -1918,6 +1930,7 @@ export const listInvites = createServerFn({ method: "GET" })
           person_dietary: seesContactDetails(m.role) ? p.person_dietary : null,
           consentMissing: seesContactDetails(m.role) ? missingConsentIds.has(p.id) : false,
           registrationPayment: payment.get(p.id) ?? null,
+          closedTicket: closed.get(p.id) ?? null,
           attendeeId: attendeeIds.get(p.id) ?? null,
         })),
       partners,
@@ -2100,6 +2113,25 @@ async function assertAdmitConsent(
   if (blocked[0]) throw new Error("Do not admit: consent missing");
 }
 
+/** Why this guest's ticket stops check-in, or null when it does not. */
+async function stoppedTicket(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  chapterId: string,
+  participationId: string,
+): Promise<ClosedTicket | null> {
+  const rows = await sql<{ guest_status: string | null; status: string; cancelled: boolean }>`
+    select p.guest_status, r.status, a.cancelled_at is not null as cancelled
+    from participations p
+    join registration_attendees a on a.id = p.registration_attendee_id and a.chapter_id = p.chapter_id
+    join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
+    where p.id = ${participationId} and p.chapter_id = ${chapterId}
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  const why = closedTicket(row);
+  return closedTicketStops(why, row.guest_status) ? why : null;
+}
+
 export const updateParticipation = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -2120,6 +2152,12 @@ export const updateParticipation = createServerFn({ method: "POST" })
     const sql = await getSql();
     if (data.guestStatus === "attended") {
       await assertAdmitConsent(sql, m.chapterId, data.id);
+      const why = await stoppedTicket(sql, m.chapterId, data.id);
+      if (why) {
+        throw new Error(
+          `Do not admit: ticket ${why}. To let this person in anyway, set them to attending on the guest list first.`,
+        );
+      }
     }
     await sql`
       update participations set
@@ -2144,6 +2182,8 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
       displayName: z.string().min(1),
       email: z.string().optional(),
       dietary: z.string().optional(),
+      /** Staff saw that this person's ticket is closed, and let them in anyway. */
+      admitAnyway: z.boolean().optional(),
     }).parse,
   )
   .handler(async ({ context, data }) => {
@@ -2201,6 +2241,8 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
       `;
       if (existing[0]) {
         await assertAdmitConsent(tx, m.chapterId, existing[0].id);
+        const why = data.admitAnyway ? null : await stoppedTicket(tx, m.chapterId, existing[0].id);
+        if (why) return { personId, alreadyInvited: true, stopped: why };
         await tx`
           update participations set
             guest_status = 'attended',
@@ -2208,13 +2250,13 @@ export const walkUpCheckIn = createServerFn({ method: "POST" })
             dietary_for_this_event = coalesce(dietary_for_this_event, ${data.dietary || null})
           where id = ${existing[0].id}
         `;
-        return { personId, alreadyInvited: true };
+        return { personId, alreadyInvited: true, stopped: null };
       }
       await tx`
         insert into participations (id, chapter_id, event_id, party_type, person_id, kind_key, guest_status, source, dietary_for_this_event, checked_in_at)
         values (${nid()}, ${m.chapterId}, ${data.eventId}, ${"person"}, ${personId}, ${"guest"}, ${"attended"}, ${"walkup"}, ${data.dietary || null}, now())
       `;
-      return { personId, alreadyInvited: false };
+      return { personId, alreadyInvited: false, stopped: null };
     });
   });
 

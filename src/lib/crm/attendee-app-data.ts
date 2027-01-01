@@ -10,19 +10,30 @@ export async function appLinksOffered(sql: Sql, chapterId: string, eventId: stri
   return rows[0]?.enabled === true;
 }
 
-/** For Forget and the after-event purge: the links, and what the attendees typed in the app. */
+/** Turns an event's app off for the after-event purge. Waits for a link that is being made, so none outlives it. */
+export async function turnAppOff(tx: Sql, chapterId: string, eventId: string, actor: string): Promise<boolean> {
+  const rows = await tx<{ event_id: string }>`
+    update attendee_apps set enabled = false, updated_at = now(), updated_by = ${actor}
+    where event_id = ${eventId} and chapter_id = ${chapterId} and enabled
+    returning event_id
+  `;
+  return rows.length > 0;
+}
+
+/** For Forget, the after-event purge and a ticket given to someone else: the links, and what was typed in the app. */
 export async function removeAppData(
   tx: Sql,
   chapterId: string,
-  who: { personId: string } | { eventId: string },
+  who: { personId: string } | { eventId: string } | { attendeeId: string },
 ): Promise<void> {
   const personId = "personId" in who ? who.personId : null;
   const eventId = "eventId" in who ? who.eventId : null;
+  const attendeeId = "attendeeId" in who ? who.attendeeId : null;
   const rows = await tx<{ id: string }>`
     select a.id
     from registration_attendees a
     join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-    where a.chapter_id = ${chapterId} and (a.person_id = ${personId} or r.event_id = ${eventId})
+    where a.chapter_id = ${chapterId} and (a.person_id = ${personId} or r.event_id = ${eventId} or a.id = ${attendeeId})
   `;
   const ids = rows.map((row) => row.id);
   if (ids.length === 0) return;

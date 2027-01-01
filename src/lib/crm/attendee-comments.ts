@@ -18,6 +18,7 @@ import {
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
+import { hashInviteToken } from "./operator-rules";
 import { siteImageBytes } from "./site-image";
 
 const idField = z.string().min(1).max(64);
@@ -127,6 +128,12 @@ export const postComment = createServerFn({ method: "POST" })
     return withTransaction(async (tx) => {
       // One post at a time for each attendee, so the limits hold.
       await tx`select id from registration_attendees where id = ${holder.attendee_id} and chapter_id = ${chapterId} for update`;
+      // The ticket may have gone to someone else, or the app's data been deleted, while this waited.
+      const links = await tx<{ id: string }>`
+        select id from attendee_app_links
+        where chapter_id = ${chapterId} and attendee_id = ${holder.attendee_id} and token_hash = ${hashInviteToken(data.token)}
+      `;
+      if (!links[0]) throw new Error(NO_LINK);
       if (data.sessionId) {
         const sessions = await tx<{ id: string }>`
           select i.id

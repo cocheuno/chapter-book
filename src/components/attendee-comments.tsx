@@ -69,7 +69,7 @@ export function AttendeeComments({
         <p className="text-ink-soft">
           {me.access.ticket === "valid"
             ? "Comments are for adult attendees."
-            : "Comments open once your payment is recorded."}
+            : "Comments open once we receive your payment."}
         </p>
       )}
     </>

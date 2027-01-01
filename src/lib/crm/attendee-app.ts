@@ -8,6 +8,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, withTransaction, type Sql } from "@/lib/db";
+import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
 import { NO_LINK, firstChapterId, openLink, requireEvent, tokenField, type AppSettings } from "./attendee-app-link";
 import {
@@ -24,13 +25,24 @@ import {
 } from "./attendee-app-rules";
 import { recordAudit } from "./audit";
 import { lineupFromSpeakers, type ConferenceItem } from "./conference-page";
-import { CHAPTER_TIME_ZONE } from "./dates";
+import { CHAPTER_TIME_ZONE, todayIn } from "./dates";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
 import { hashInviteToken, newInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { readPublicPage } from "./site";
 import { qrPath } from "./ticket-qr";
+
+/** True once the after-event purge may run. New links after it would outlive it. */
+async function appTimeOver(sql: Sql, chapterId: string, eventId: string): Promise<boolean> {
+  const rows = await sql<{ starts_at: Date | string | null; ends_at: Date | string | null; timezone: string }>`
+    select starts_at, ends_at, timezone from events where id = ${eventId} and chapter_id = ${chapterId}
+  `;
+  const event = rows[0];
+  if (!event) return false;
+  const lastDay = eventLastDay(event.starts_at, event.ends_at, event.timezone);
+  return lastDay !== null && consentDetailsPurgeOpen(lastDay, todayIn(event.timezone));
+}
 
 /** Everything a phone shows that is already on the public page, plus the directions. */
 async function readGuide(sql: Sql, chapterId: string, settings: AppSettings) {
@@ -249,6 +261,7 @@ export const makeAppLink = createServerFn({ method: "POST" })
         where a.id = ${data.attendeeId} and a.chapter_id = ${chapterId} and a.cancelled_at is null
           and r.status in ('pending', 'paid', 'free')
           and r.manage_token_hash = ${hashInviteToken(data.token.trim())}
+        for share of ap
       `;
       if (!chapterId || !rows[0]) throw new Error("We couldn't find that registration.");
       return { path: await issueAppLink(tx, chapterId, data.attendeeId, false) };
@@ -349,6 +362,9 @@ export const setAttendeeApp = createServerFn({ method: "POST" })
       if (data.enabled && !(event.slug && event.published)) {
         throw new Error("Publish this event's web page first. The app reads its schedule from there.");
       }
+      if (data.enabled && (await appTimeOver(tx, m.chapterId, data.eventId))) {
+        throw new Error("This event ended more than 30 days ago, so its app stays off.");
+      }
       await tx`
         insert into attendee_apps (event_id, chapter_id, enabled, updated_at, updated_by)
         values (${data.eventId}, ${m.chapterId}, ${data.enabled}, now(), ${m.userId})
@@ -377,16 +393,20 @@ export const replaceAppLink = createServerFn({ method: "POST" })
     const m = await loadMember(context.userId);
     assertEditor(m.role);
     return withTransaction(async (tx) => {
-      const rows = await tx<{ id: string; enabled: boolean | null }>`
-        select a.id, ap.enabled
+      const rows = await tx<{ id: string }>`
+        select a.id
         from registration_attendees a
         join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-        left join attendee_apps ap on ap.event_id = r.event_id and ap.chapter_id = r.chapter_id
         where a.id = ${data.attendeeId} and a.chapter_id = ${m.chapterId} and r.event_id = ${data.eventId}
           and a.cancelled_at is null
       `;
       if (!rows[0]) throw new Error("Attendee not found.");
-      if (!rows[0].enabled) throw new Error("Turn on the attendee app for this event first.");
+      const apps = await tx<{ enabled: boolean }>`
+        select enabled from attendee_apps
+        where event_id = ${data.eventId} and chapter_id = ${m.chapterId}
+        for share
+      `;
+      if (!apps[0]?.enabled) throw new Error("Turn on the attendee app for this event first.");
       const path = await issueAppLink(tx, m.chapterId, data.attendeeId, true);
       await recordAudit(tx, {
         chapterId: m.chapterId,

@@ -3,11 +3,11 @@ import { z } from "zod";
 import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { csvRow } from "./csv";
-import { appLinksOffered, removeAppData } from "./attendee-app-data";
+import { appLinksOffered, removeAppData, turnAppOff } from "./attendee-app-data";
 import { todayIn } from "./dates";
 import { recordAudit } from "./audit";
 import { issueConsentLink, readConsentDetail, recordPaperConsent } from "./consent";
-import { nid } from "./ids";
+import { lowerEmail, nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
 import { composePersonName } from "./names";
 import { cancelHeldMail, readConferenceInfo, recordPayment } from "./registration-payment";
@@ -725,6 +725,10 @@ export const renameAttendee = createServerFn({ method: "POST" })
       attendeeId: z.string().min(1),
       givenName: nameField,
       familyName: nameField,
+      /** True when the ticket now belongs to someone else. False when only the spelling changes. */
+      newHolder: z.boolean(),
+      /** The new holder's email. Blank means none is known. */
+      email: z.union([z.literal(""), z.string().trim().email().max(200)]).optional(),
     }).parse,
   )
   .handler(async ({ context, data }) => {
@@ -754,6 +758,14 @@ export const renameAttendee = createServerFn({ method: "POST" })
         returning id
       `;
       if (!saved[0]) throw new Error("Attendee not found.");
+      if (data.newHolder) {
+        // The earlier holder's email, app links and app entry must not pass to the new one.
+        await tx`
+          update registration_attendees set email = ${lowerEmail(data.email)}
+          where id = ${current.id} and chapter_id = ${member.chapterId}
+        `;
+        await removeAppData(tx, member.chapterId, { attendeeId: current.id });
+      }
       const from = fullName(current.given_name, current.family_name);
       const to = fullName(data.givenName, data.familyName);
       await tx`
@@ -770,7 +782,7 @@ export const renameAttendee = createServerFn({ method: "POST" })
         action: "attendee_renamed",
         entity: "registration_attendee",
         entityId: current.id,
-        detail: { code: current.code, from, to, eventId: data.eventId },
+        detail: { code: current.code, from, to, eventId: data.eventId, newHolder: data.newHolder },
       });
       return { id: current.id };
     });
@@ -1583,6 +1595,16 @@ export const purgeConsentDetails = createServerFn({ method: "POST" })
       throw new Error("Medical and emergency details stay until 30 days after the event.");
     }
     return withTransaction(async (tx) => {
+      if (await turnAppOff(tx, member.chapterId, data.eventId, member.userId)) {
+        await recordAudit(tx, {
+          chapterId: member.chapterId,
+          actor: member.userId,
+          action: "attendee_app_off",
+          entity: "event",
+          entityId: data.eventId,
+          detail: {},
+        });
+      }
       // guardian_phone is not null; a blank is the clear this package can store.
       const consents = await tx<{ id: string }>`
         update guardian_consents

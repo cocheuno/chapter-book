@@ -1058,7 +1058,7 @@ A phone page for one event. It is off until an admin turns it on under "Attendee
 
 **Done when:** with the app off, `/p/<slug>/app` is not found and the registration page is unchanged; a scanned code shows one attendee on the check-in desk; a person who did not join, a minor and an unpaid registration are not in the people list; a replaced link stops opening.
 
-### WP-116 Attendee app, comments and photos
+### WP-118 Attendee app, comments and photos
 
 Comments are off until an admin turns them on under "Attendee app" on the event page. Until then the app has no Comments tab. Turning them off hides them and deletes nothing. Tables are in migration 0044.
 
@@ -1244,3 +1244,13 @@ A person's page lists their events with the date and how they stand: attended, r
 ### WP-116 Payment messages for automatic payments
 
 What a payer reads no longer suggests that a person must record the payment first. The return page, the thank-you page, the sign-up email and the attendee app now say that a card payment is usually confirmed within a few minutes, or that something happens once the chapter receives the payment, which also holds for a check or cash. They still say not to pay twice, and the two pages shown after a card payment say when to contact the chapter. Only the wording changes.
+
+### WP-117 Closed tickets, transferred tickets and the end of the attendee app
+
+Fixes that must be in before the attendee app is turned on. There is no migration.
+
+- A refunded, cancelled or expired ticket says "Do not admit" on the check-in desk, in the list and when its code is scanned, and has no "Attended" button. The server refuses it too. Staff can still let the person in: by setting them to attending on the guest list, or with Walk-up, which asks first.
+- "Rename" on the Registrations desk asks whether it is the same person or a different one. For a different person it deletes the earlier holder's email, app links and people-list entry, and takes the new person's email.
+- The after-event purge turns the event's app off. From 30 days after the event the app cannot be turned on, so no link outlives the purge.
+
+**Done when:** a saved picture of a refunded ticket's code opens a "Do not admit" message; after a ticket is given to someone else the earlier link opens nothing and the people list shows neither person until the new one joins; a spelling fix keeps the link; after the purge the purchaser cannot make a link.
