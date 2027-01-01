@@ -1043,7 +1043,7 @@ The Sessions list on a conference's event page is in order of start time, so a s
 
 **Done when:** a lunch added after a dinner is listed before it at once; changing a start moves the session; one with no start is last; the public page is unchanged.
 
-### WP-114 Attendee app, before the event
+### WP-115 Attendee app, before the event
 
 A phone page for one event. It is off until an admin turns it on under "Attendee app" on the event page, so every page is unchanged until then. Settings are in `attendee_apps` (migration 0043).
 
