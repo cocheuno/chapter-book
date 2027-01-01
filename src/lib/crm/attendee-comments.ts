@@ -4,10 +4,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, withTransaction, type Sql } from "@/lib/db";
-import { NO_LINK, openLink, requireEvent, tokenField } from "./attendee-app-link";
+import { closedTicket, type ClosedTicket } from "@/lib/payments/registration-rules";
+import { NO_LINK, holdLink, openLink, requireEvent, tokenField } from "./attendee-app-link";
 import {
   COMMENTS_A_PAGE,
   COMMENT_MAX,
+  DESK_COMMENTS_A_PAGE,
   PHOTOS_PER_COMMENT,
   PHOTO_MAX_BYTES,
   cleanComment,
@@ -18,8 +20,6 @@ import {
 import { recordAudit } from "./audit";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
-import { hashInviteToken } from "./operator-rules";
-import { siteImageBytes } from "./site-image";
 
 const idField = z.string().min(1).max(64);
 
@@ -51,9 +51,15 @@ async function photosOf(sql: Sql, chapterId: string, commentIds: string[]): Prom
   return found;
 }
 
-/** Newest first. `before` is the last comment already shown. */
+/** Newest first. `before` is the place of the last comment already shown, which may be deleted by now. */
 export const listComments = createServerFn({ method: "POST" })
-  .validator(z.object({ token: tokenField, sessionId: idField.nullable(), before: idField.nullable() }).parse)
+  .validator(
+    z.object({
+      token: tokenField,
+      sessionId: idField.nullable(),
+      before: z.object({ at: z.string().datetime(), id: idField }).nullable(),
+    }).parse,
+  )
   .handler(async ({ data }): Promise<{ comments: AppComment[]; more: boolean }> => {
     const { sql, chapterId, holder } = await openComments(data.token);
     const rows = await sql<{
@@ -76,13 +82,11 @@ export const listComments = createServerFn({ method: "POST" })
       where c.chapter_id = ${chapterId} and c.event_id = ${holder.event_id}
         and c.session_item_id is not distinct from ${data.sessionId}::text
         and (
-          ${data.before}::text is null
-          or (c.created_at, c.id) < (
-            select b.created_at, b.id from attendee_comments b
-            where b.id = ${data.before}::text and b.event_id = c.event_id
-          )
+          ${data.before?.at ?? null}::timestamptz is null
+          or (date_trunc('milliseconds', c.created_at), c.id)
+             < (${data.before?.at ?? null}::timestamptz, ${data.before?.id ?? null}::text)
         )
-      order by c.created_at desc, c.id desc
+      order by date_trunc('milliseconds', c.created_at) desc, c.id desc
       limit ${COMMENTS_A_PAGE + 1}
     `;
     const page = rows.slice(0, COMMENTS_A_PAGE);
@@ -127,13 +131,7 @@ export const postComment = createServerFn({ method: "POST" })
     const photos = data.photos.map((photo) => cleanJpeg(new Uint8Array(Buffer.from(photo, "base64"))));
     return withTransaction(async (tx) => {
       // One post at a time for each attendee, so the limits hold.
-      await tx`select id from registration_attendees where id = ${holder.attendee_id} and chapter_id = ${chapterId} for update`;
-      // The ticket may have gone to someone else, or the app's data been deleted, while this waited.
-      const links = await tx<{ id: string }>`
-        select id from attendee_app_links
-        where chapter_id = ${chapterId} and attendee_id = ${holder.attendee_id} and token_hash = ${hashInviteToken(data.token)}
-      `;
-      if (!links[0]) throw new Error(NO_LINK);
+      await holdLink(tx, chapterId, holder.attendee_id, data.token);
       if (data.sessionId) {
         const sessions = await tx<{ id: string }>`
           select i.id
@@ -212,13 +210,14 @@ export const reportComment = createServerFn({ method: "POST" })
 export async function readAppPhoto(token: string, photoId: string): Promise<Uint8Array | null> {
   const opened = await openLink(token);
   if (!opened || !opened.holder.comments_on || !opened.holder.access.people) return null;
-  const rows = await opened.sql<{ bytes: unknown }>`
-    select p.bytes
+  // As base64: the driver would send the bytes as hex, which is half as much again.
+  const rows = await opened.sql<{ photo: string }>`
+    select encode(p.bytes, 'base64') as photo
     from attendee_comment_photos p
     join attendee_comments c on c.id = p.comment_id and c.chapter_id = p.chapter_id
     where p.id = ${photoId} and p.chapter_id = ${opened.chapterId} and c.event_id = ${opened.holder.event_id}
   `;
-  return rows[0] ? siteImageBytes(rows[0].bytes) : null;
+  return rows[0] ? Buffer.from(rows[0].photo, "base64") : null;
 }
 
 export const setAppComments = createServerFn({ method: "POST" })
@@ -252,6 +251,8 @@ export const setAppComments = createServerFn({ method: "POST" })
 export type DeskComment = {
   id: string;
   name: string;
+  /** Set when the writer's ticket is refunded or cancelled, so they can no longer delete it themselves. */
+  closedTicket: ClosedTicket | null;
   session: string | null;
   body: string;
   at: string;
@@ -259,11 +260,20 @@ export type DeskComment = {
   photos: string[];
 };
 
-/** Reported comments first, then the newest. */
+export type DeskComments = { comments: DeskComment[]; more: boolean; total: number; photos: number };
+
+/** Reported comments first, then the newest. `search` looks in the writer's name and the comment. */
 export const listDeskComments = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .validator((eventId: string) => idField.parse(eventId))
-  .handler(async ({ context, data: eventId }): Promise<{ comments: DeskComment[]; total: number; photos: number }> => {
+  .validator(
+    z.object({
+      eventId: idField,
+      search: z.string().trim().max(200).default(""),
+      limit: z.number().int().min(1).max(100_000).default(DESK_COMMENTS_A_PAGE),
+    }).parse,
+  )
+  .handler(async ({ context, data }): Promise<DeskComments> => {
+    const { eventId } = data;
     const m = await loadMember(context.userId);
     assertEditor(m.role);
     const sql = await getSql();
@@ -282,32 +292,40 @@ export const listDeskComments = createServerFn({ method: "GET" })
       body: string;
       at: string;
       reports: number;
+      status: string;
+      cancelled: boolean;
     }>`
       select c.id, a.given_name, a.family_name, i.title as session, c.body,
+             r.status, a.cancelled_at is not null as cancelled,
              to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
-             (select count(*)::int from attendee_comment_reports r where r.comment_id = c.id) as reports
+             (select count(*)::int from attendee_comment_reports cr where cr.comment_id = c.id) as reports
       from attendee_comments c
       join registration_attendees a on a.id = c.attendee_id and a.chapter_id = c.chapter_id
+      join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       left join site_items i on i.id = c.session_item_id and i.chapter_id = c.chapter_id
       where c.chapter_id = ${m.chapterId} and c.event_id = ${eventId}
+        and position(lower(${data.search}) in lower(a.given_name || ' ' || a.family_name || ' ' || c.body)) > 0
       order by reports desc, c.created_at desc, c.id desc
-      limit 200
+      limit ${data.limit + 1}
     `;
+    const page = rows.slice(0, data.limit);
     const photos = await photosOf(
       sql,
       m.chapterId,
-      rows.map((row) => row.id),
+      page.map((row) => row.id),
     );
     return {
-      comments: rows.map((row) => ({
+      comments: page.map((row) => ({
         id: row.id,
         name: `${row.given_name} ${row.family_name}`.trim(),
+        closedTicket: closedTicket(row),
         session: row.session,
         body: row.body,
         at: row.at,
         reports: row.reports,
         photos: (photos.get(row.id) ?? []).map((photo) => photo.id),
       })),
+      more: rows.length > data.limit,
       total: totals[0]?.total ?? 0,
       photos: totals[0]?.photos ?? 0,
     };
@@ -320,12 +338,11 @@ export const getDeskPhoto = createServerFn({ method: "GET" })
     const m = await loadMember(context.userId);
     assertEditor(m.role);
     const sql = await getSql();
-    const rows = await sql<{ bytes: unknown }>`
-      select bytes from attendee_comment_photos where id = ${photoId} and chapter_id = ${m.chapterId}
+    const rows = await sql<{ photo: string }>`
+      select encode(bytes, 'base64') as photo from attendee_comment_photos where id = ${photoId} and chapter_id = ${m.chapterId}
     `;
-    const bytes = rows[0] ? siteImageBytes(rows[0].bytes) : null;
-    if (!bytes) throw new Error("That photo was removed.");
-    return { src: `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}` };
+    if (!rows[0]) throw new Error("That photo was removed.");
+    return { src: `data:image/jpeg;base64,${rows[0].photo.replace(/\s/g, "")}` };
   });
 
 /** The activity log says who removed a comment, not what it said. */

@@ -32,6 +32,13 @@ describe("attendee comments", () => {
     assert.equal(section("postComment").includes("${photo.bytes}"), true);
   });
 
+  it("holds the attendee's row and checks the link again before it saves", () => {
+    assert.equal(section("postComment").includes("await holdLink(tx, chapterId, holder.attendee_id, data.token)"), true);
+    const app = readFileSync(join(dir, "attendee-app.ts"), "utf8");
+    assert.equal(app.includes("await holdLink(tx, chapterId, holder.attendee_id, data.token)"), true);
+    assert.equal(readFileSync(join(dir, "attendee-app-data.ts"), "utf8").includes("for update of a"), true);
+  });
+
   it("keeps the desk to editors, and the switch to admins", () => {
     for (const name of ["listDeskComments", "getDeskPhoto", "removeComment"]) {
       assert.equal(section(name).includes("assertEditor(m.role)"), true, name);

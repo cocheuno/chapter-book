@@ -130,7 +130,7 @@ function Feed({
     const last = comments?.[comments.length - 1];
     if (!last) return;
     try {
-      const page = await listComments({ data: { token, sessionId, before: last.id } });
+      const page = await listComments({ data: { token, sessionId, before: { at: last.at, id: last.id } } });
       if (!alive.current) return;
       setComments((shown) => {
         const have = new Set((shown ?? []).map((comment) => comment.id));

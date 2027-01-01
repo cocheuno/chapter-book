@@ -10,6 +10,7 @@ export const PHOTOS_PER_EVENT = 600;
 export const PHOTOS_PER_PERSON = 40;
 export const COMMENTS_PER_HOUR = 30;
 export const COMMENTS_A_PAGE = 30;
+export const DESK_COMMENTS_A_PAGE = 200;
 
 export type AppComment = {
   id: string;
@@ -107,8 +108,12 @@ export function cleanJpeg(bytes: Uint8Array): { bytes: Uint8Array; width: number
         end += 1;
       }
     }
-    // APP0 and APP14 say how to read the colors. Every other APP block, and COM, is about the photo.
-    const about = (marker >= 0xe1 && marker <= 0xef && marker !== 0xee) || marker === 0xfe;
+    // A plain JFIF or Adobe block says how to read the colors. Every other APP block, and COM, is about
+    // the photo. Those two have a fixed size: a longer one holds a small copy of the picture.
+    const named = (name: string) => name === String.fromCharCode(...bytes.subarray(at + 4, at + 4 + name.length));
+    const colors =
+      (marker === 0xe0 && length === 16 && named("JFIF\0")) || (marker === 0xee && length === 14 && named("Adobe"));
+    const about = (marker >= 0xe0 && marker <= 0xef && !colors) || marker === 0xfe;
     if (!about) keep.push(bytes.subarray(at, end));
     at = end;
   }

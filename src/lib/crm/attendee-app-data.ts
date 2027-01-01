@@ -29,11 +29,14 @@ export async function removeAppData(
   const personId = "personId" in who ? who.personId : null;
   const eventId = "eventId" in who ? who.eventId : null;
   const attendeeId = "attendeeId" in who ? who.attendeeId : null;
+  // Waits for anything these attendees are saving, so that it is deleted too.
   const rows = await tx<{ id: string }>`
     select a.id
     from registration_attendees a
     join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
     where a.chapter_id = ${chapterId} and (a.person_id = ${personId} or r.event_id = ${eventId} or a.id = ${attendeeId})
+    order by a.id
+    for update of a
   `;
   const ids = rows.map((row) => row.id);
   if (ids.length === 0) return;

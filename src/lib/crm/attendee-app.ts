@@ -10,7 +10,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, withTransaction, type Sql } from "@/lib/db";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
-import { NO_LINK, firstChapterId, openLink, requireEvent, tokenField, type AppSettings } from "./attendee-app-link";
+import { NO_LINK, firstChapterId, holdLink, openLink, requireEvent, tokenField, type AppSettings } from "./attendee-app-link";
 import {
   ABOUT_MAX,
   APP_LINKS_KEPT,
@@ -206,10 +206,12 @@ export const saveAppProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AppProfile> => {
     const opened = await openLink(data.token);
     if (!opened) throw new Error(NO_LINK);
-    const { sql, chapterId, holder } = opened;
+    const { chapterId, holder } = opened;
     if (!holder.access.people) throw new Error("The people list opens when your registration is complete.");
     const profile = cleanProfile(data, Boolean(holder.email?.trim()));
-    await sql`
+    await withTransaction(async (tx) => {
+      await holdLink(tx, chapterId, holder.attendee_id, data.token);
+      await tx`
       insert into attendee_profiles (attendee_id, chapter_id, event_id, listed, about, ask_about, show_email, updated_at)
       values (
         ${holder.attendee_id}, ${chapterId}, ${holder.event_id}, ${profile.listed},
@@ -221,7 +223,8 @@ export const saveAppProfile = createServerFn({ method: "POST" })
         ask_about = excluded.ask_about,
         show_email = excluded.show_email,
         updated_at = now()
-    `;
+      `;
+    });
     return profile;
   });
 
@@ -229,7 +232,13 @@ export const saveAppProfile = createServerFn({ method: "POST" })
 async function issueAppLink(tx: Sql, chapterId: string, attendeeId: string, replace: boolean): Promise<string> {
   const token = newInviteToken();
   const keep = replace ? 0 : APP_LINKS_KEPT - 1;
-  await tx`select id from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId} for update`;
+  const held = await tx<{ forgotten: boolean }>`
+    select given_name = 'Removed' and family_name = 'person' as forgotten
+    from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId}
+    for update
+  `;
+  // Forget leaves this name on the registration. Nobody is there to hold a link.
+  if (!held[0] || held[0].forgotten) throw new Error("This person was removed, so there is no app link for them.");
   await tx`
     delete from attendee_app_links
     where attendee_id = ${attendeeId} and chapter_id = ${chapterId}

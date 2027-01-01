@@ -78,6 +78,19 @@ export async function openLink(token: string) {
   return chapterId && holder ? { sql, chapterId, holder } : null;
 }
 
+/**
+ * Holds the attendee's row, then checks that the link is still theirs. For saving what an attendee
+ * typed: Forget, a transfer or the after-event purge may have closed the link a moment before.
+ */
+export async function holdLink(tx: Sql, chapterId: string, attendeeId: string, token: string): Promise<void> {
+  await tx`select id from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId} for update`;
+  const links = await tx<{ id: string }>`
+    select id from attendee_app_links
+    where chapter_id = ${chapterId} and attendee_id = ${attendeeId} and token_hash = ${hashInviteToken(token)}
+  `;
+  if (!links[0]) throw new Error(NO_LINK);
+}
+
 export async function requireEvent(sql: Sql, chapterId: string, eventId: string) {
   const rows = await sql<{
     id: string;

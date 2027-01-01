@@ -78,13 +78,16 @@ describe("cleanJpeg", () => {
   const size = (width: number, height: number) => block(0xc0, 8, height >> 8, height & 255, width >> 8, width & 255, 1);
   const start = [0xff, 0xd8];
   const end = [0xff, 0xd9];
+  const jfif = block(0xe0, ...text("JFIF\0"), 1, 1, 0, 0, 1, 0, 1, 0, 0);
   const scan = [...block(0xda, 1), 1, 0xff, 0x00, 2, 0xff, 0xd0, 3];
 
   it("drops the place, the phone and anything after the picture", () => {
     const made = cleanJpeg(
       Uint8Array.from([
         ...start,
-        ...block(0xe0, ...text("JFIF")),
+        ...jfif,
+        ...block(0xe0, ...text("JFXX\0 small copy")),
+        ...block(0xee, ...text("Adobe and a note")),
         ...block(0xe1, ...text("Exif GPS 43.07")),
         ...block(0xfe, ...text("note")),
         ...size(40, 30),
@@ -96,7 +99,7 @@ describe("cleanJpeg", () => {
     );
     assert.ok(made);
     assert.deepEqual([made.width, made.height], [40, 30]);
-    assert.deepEqual([...made.bytes], [...start, ...block(0xe0, ...text("JFIF")), ...size(40, 30), ...scan, ...end]);
+    assert.deepEqual([...made.bytes], [...start, ...jfif, ...size(40, 30), ...scan, ...end]);
   });
 
   it("refuses what is not a whole, small JPEG", () => {
