@@ -2,7 +2,7 @@
 
 ## Current model (October 2026): Stripe Payment Link hand-off
 
-The book collects the form and creates the registration. Free tickets are confirmed at once. A paid registration is 'pending' and holds its seats for hold_hours (default 72). The confirmation and manage pages link to the ticket's Stripe Payment Link with client_reference_id = the registration code and the purchaser's email prefilled. There is no webhook. The treasurer matches Stripe payments and presses Mark paid with the amount and Stripe payment ID. Refunds happen in Stripe first, then on the desk. Lapsed holds are released. See PAYMENTS-RUNBOOK.md.
+The book collects the form and creates the registration. Free tickets are confirmed at once. A paid registration is 'pending' and holds its seats for hold_hours (default 72). The confirmation and manage pages link to the ticket's Stripe Payment Link with client_reference_id = the registration code and the purchaser's email prefilled. When Stripe reports the payment to `/api/stripe/events`, the book marks the registration paid and emails one message with the receipt, the registration and the public event details (WP-114). Without `STRIPE_WEBHOOK_SECRET`, or for a check or cash, the treasurer presses Mark paid, which sends the same message. Refunds happen in Stripe first, then on the desk. Lapsed holds are released. See PAYMENTS-RUNBOOK.md.
 
 Clicking Pay stores the registration's manage token in that browser's localStorage for up to 24 hours. The return page uses it once and removes it, and no data is written.
 

@@ -112,7 +112,7 @@ export function mightSendTwice(
 
 const TEMPLATE_LABELS: Record<string, string> = {
   registration_confirmation: "Registration confirmation",
-  registration_paid: "Payment received",
+  registration_paid: "Receipt and event details",
   operator_test: "Test message",
 };
 

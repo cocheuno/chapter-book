@@ -41,9 +41,22 @@ describe("registration integrity", () => {
     const create = section(publicSource, "export const createRegistration", "async function placeParticipation");
     assert.equal(create.includes("expireLapsedHolds"), false);
     const desk = readFileSync(join(root, "src/lib/crm/registration-desk.ts"), "utf8");
-    const paid = section(desk, "export const markRegistrationPaid", "export const clearRegistrationReview");
+    const mark = section(desk, "export const markRegistrationPaid", "export const clearRegistrationReview");
+    assert.equal(mark.slice(mark.indexOf("withTransaction")).includes("recordPayment(tx"), true);
+    const payment = readFileSync(join(root, "src/lib/crm/registration-payment.ts"), "utf8");
+    const paid = section(payment, "export async function recordPayment", "export async function applyStripePayment");
     assert.equal(paid.includes("reopenExpiredRegistration"), true);
     assert.equal(paid.includes("status in ('pending','expired')"), true);
+  });
+
+  it("applies a Stripe payment in one transaction, with the event and the registration locked", () => {
+    const payment = readFileSync(join(root, "src/lib/crm/registration-payment.ts"), "utf8");
+    const apply = payment.slice(payment.indexOf("export async function applyStripePayment"));
+    const inside = apply.slice(apply.indexOf("withTransaction("));
+    assert.equal(/\bsql\s*[`<]/.test(inside), false);
+    assert.equal(inside.includes("on conflict (id) do nothing"), true);
+    assert.equal(inside.split("for update").length - 1, 2);
+    assert.equal(inside.includes("recordPayment(tx"), true);
   });
 
   it("caps public sign-up and tells staff when a registration links to a contact", () => {

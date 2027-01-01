@@ -1216,3 +1216,13 @@ Sends registration confirmations and payment messages. `docs/MAIL.md`, "As built
 - letters and newsletters from the Mail desk, with a real unsubscribe link and a postal address
 - the password-reset callback (WP-16) sends email
 - "Find my registration" and the reminders in MAIL.md, "After mail is on"
+
+### WP-114 Automatic payments and receipts
+
+Stripe reports each card payment to `/api/stripe/events`, signed with `STRIPE_WEBHOOK_SECRET`. The book finds the registration by the code its pay link carried, checks the amount, records the payment and marks the registration paid. Each event and each payment is handled once. A payment that does not fit changes nothing and becomes a task for the treasurer. "Mark paid" on the desk still works and uses the same steps.
+
+Whoever paid gets one email: a thank-you, the receipt, the registration, and the event's public details (when, where, program, speakers, and cost and logistics) as the page shows them at that moment. It replaces the short "Payment received" message.
+
+A person's page lists their events with the date and how they stand: attended, registered and paid, payment due, cancelled or refunded. Registering already adds the person to the book when they are new. There is no migration.
+
+**Done when:** a signed payment marks its registration paid and sends one email; the same event or payment sent again changes nothing; a wrong signature is refused; a wrong amount, an unknown code, and a payment for a paid, cancelled, refunded or free registration each leave the registration as it was and make one task; an expired registration is put back with its red note; a check or cash payment sends the same email.

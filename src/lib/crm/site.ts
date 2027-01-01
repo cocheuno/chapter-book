@@ -640,6 +640,7 @@ function sentDate(value: string | undefined): { sent: boolean; date: string | nu
   throw new Error("Enter dates as YYYY-MM-DD.");
 }
 
+/** Reads only. */
 export async function readPublicPage(
   sql: Awaited<ReturnType<typeof getSql>>,
   chapterId: string,

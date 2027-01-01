@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { attendanceLine, countsAsAttended, houseAttendanceLine } from "./engagement.ts";
+import { attendanceLine, countsAsAttended, houseAttendanceLine, gatheringStatus } from "./engagement.ts";
 
 describe("countsAsAttended", () => {
   it("is true for an attended status or a check-in time", () => {
@@ -23,5 +23,30 @@ describe("attendance lines", () => {
     assert.equal(attendanceLine(2, null), "Events attended: 2");
     assert.equal(houseAttendanceLine(0), "People who came through this house: 0");
     assert.equal(houseAttendanceLine(3), "People who came through this house: 3");
+  });
+});
+
+describe("gatheringStatus", () => {
+  const status = (guestStatus: string | null, registrationStatus: string | null, checkedIn = false) =>
+    gatheringStatus({ guestStatus, registrationStatus, checkedIn });
+
+  it("keeps registered and attended apart", () => {
+    assert.equal(status("attending", "paid"), "Registered and paid");
+    assert.equal(status("attending", "free"), "Registered");
+    assert.equal(status("attending", "pending"), "Registered, payment due");
+    assert.equal(status("attended", "paid"), "Attended");
+    assert.equal(status("attending", "paid", true), "Attended");
+    assert.equal(status("no_show", "paid"), "Did not come");
+  });
+
+  it("says when a registration ended", () => {
+    assert.equal(status("declined", "refunded"), "Registration refunded");
+    assert.equal(status("declined", "expired"), "Registration expired");
+    assert.equal(status("declined", "paid"), "Registration cancelled");
+  });
+
+  it("words a guest with no registration", () => {
+    assert.equal(status("no_response", null), "No response");
+    assert.equal(status(null, null), "");
   });
 });

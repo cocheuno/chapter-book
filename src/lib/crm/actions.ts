@@ -517,10 +517,16 @@ export const getPerson = createServerFn({ method: "GET" })
       guest_status: string | null;
       kind_key: string;
       starts_at: string | null;
+      timezone: string | null;
+      checked_in: boolean;
+      registration_status: string | null;
     }>`
-      select e.id as event_id, e.title, e.type_key, p.guest_status, p.kind_key, e.starts_at
+      select e.id as event_id, e.title, e.type_key, p.guest_status, p.kind_key, e.starts_at, e.timezone,
+        p.checked_in_at is not null as checked_in, r.status as registration_status
       from participations p
       join events e on e.id = p.event_id
+      left join registration_attendees a on a.id = p.registration_attendee_id and a.chapter_id = p.chapter_id
+      left join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
       where p.person_id = ${id}
       order by e.starts_at desc nulls last
     `;
