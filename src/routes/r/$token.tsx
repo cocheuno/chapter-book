@@ -65,7 +65,7 @@ function ManageRegistration() {
     <main className="min-h-dvh bg-paper px-4 py-10 text-ink">
       <div className="mx-auto max-w-3xl space-y-6">
         {page.public_title ? <p className="font-display text-xl">{page.public_title}</p> : null}
-        <p className="text-sm text-muted">{showThanks ? "Payment being recorded" : paymentStateLabel(page.status)}</p>
+        <p className="text-sm text-muted">{showThanks ? "Confirming your payment" : paymentStateLabel(page.status)}</p>
         <h1 className="font-display text-4xl">{heading}</h1>
         <p className="font-display text-5xl tracking-wide">{page.code}</p>
         {page.holdLapsed ? (
@@ -75,8 +75,9 @@ function ManageRegistration() {
             <div role="status" className="rounded-xl border border-line bg-surface p-4">
               <p className="font-medium">Thank you. If you completed payment, Stripe has it.</p>
               <p>
-                This page will say Paid once your payment is recorded, and we will email you a receipt. You don't need to pay again.
+                Your payment is usually confirmed within a few minutes. This page will then say Paid when you reload it, and we will email you a receipt. You don't need to pay again.
               </p>
+              <p>If it does not say Paid by tomorrow, contact the chapter.</p>
             </div>
             <a
               href={page.payUrl}

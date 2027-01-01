@@ -20,8 +20,9 @@ function PaidReturn() {
       <div className="mx-auto max-w-3xl space-y-6">
         <h1 className="font-display text-4xl">Thank you for your payment.</h1>
         <p>
-          We will email you a receipt, with your registration and the event details, once your payment is recorded. You don't need to pay again.
+          We will email you a receipt, with your registration and the event details. It usually arrives within a few minutes. You don't need to pay again.
         </p>
+        <p>If it has not arrived by tomorrow, look in your spam folder, then contact the chapter.</p>
         <p>To see your registration, open the link you saved when you registered.</p>
         <a href={`/p/${encodeURIComponent(slug)}`} className="text-bronze underline-offset-2 hover:underline">
           Back to the event page

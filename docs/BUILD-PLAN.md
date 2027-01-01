@@ -1226,3 +1226,7 @@ Whoever paid gets one email: a thank-you, the receipt, the registration, and the
 A person's page lists their events with the date and how they stand: attended, registered and paid, payment due, cancelled or refunded. Registering already adds the person to the book when they are new. There is no migration.
 
 **Done when:** a signed payment marks its registration paid and sends one email; the same event or payment sent again changes nothing; a wrong signature is refused; a wrong amount, an unknown code, and a payment for a paid, cancelled, refunded or free registration each leave the registration as it was and make one task; an expired registration is put back with its red note; a check or cash payment sends the same email.
+
+### WP-116 Payment messages for automatic payments
+
+What a payer reads no longer suggests that a person must record the payment first. The return page, the thank-you page, the sign-up email and the attendee app now say that a card payment is usually confirmed within a few minutes, or that something happens once the chapter receives the payment, which also holds for a check or cash. They still say not to pay twice, and the two pages shown after a card payment say when to contact the chapter. Only the wording changes.
