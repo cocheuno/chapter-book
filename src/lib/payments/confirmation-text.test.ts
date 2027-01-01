@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  confirmationSubject,
-  confirmationText,
   pageUrlFromConfirmation,
-  paymentReceivedSubject,
-  paymentReceivedText,
+  paymentDueSubject,
+  paymentDueText,
+  registeredSubject,
+  registeredText,
 } from "./confirmation-text.ts";
 
 const shared = {
@@ -22,31 +22,7 @@ const shared = {
   holdUntil: "Thursday, March 4, 2027 at 12:00 PM CST",
 };
 
-const registeredBefore = [
-  "Hello Alex Example,",
-  "",
-  "You're registered for Spring Gathering.",
-  "Code: R27-TEST",
-  "",
-  "Attendees:",
-  "Alex Example",
-  "Blair Example",
-  "",
-  "Friday, April 16, 2027",
-  "Madison",
-  "",
-  "Your registration page: https://example.org/r/token",
-  "",
-  "office@example.org",
-].join("\n");
-
-describe("confirmationText", () => {
-  it("keeps the registered text byte for byte when payment is not still due", () => {
-    assert.equal(confirmationText({ ...shared, status: "free" }), registeredBefore);
-    assert.equal(confirmationText({ ...shared, status: "paid" }), registeredBefore);
-    assert.equal(confirmationSubject("paid", shared.eventTitle), "You're registered: Spring Gathering");
-  });
-
+describe("paymentDueText", () => {
   it("tells a pending registrant the amount, the pay link, and the deadline", () => {
     const pending = [
       "Hello Alex Example,",
@@ -71,16 +47,16 @@ describe("confirmationText", () => {
       "",
       "office@example.org",
     ].join("\n");
-    assert.equal(confirmationText({ ...shared, status: "pending" }), pending);
-    assert.equal(confirmationSubject("pending", shared.eventTitle), "Complete your registration: Spring Gathering");
-    const withoutPay = confirmationText({ ...shared, status: "pending", payUrl: "", holdUntil: null });
+    assert.equal(paymentDueText({ ...shared }), pending);
+    assert.equal(paymentDueSubject(shared.eventTitle), "Complete your registration: Spring Gathering");
+    const withoutPay = paymentDueText({ ...shared, payUrl: "", holdUntil: null });
     assert.equal(withoutPay.includes("Pay online:"), false);
     assert.equal(withoutPay.includes("Pay by "), false);
     assert.equal(withoutPay.includes("Amount due: $25.00"), true);
   });
 });
 
-describe("paymentReceivedText", () => {
+describe("registeredText", () => {
   const paid = {
     purchaserName: shared.purchaserName,
     amountCents: 2500,
@@ -101,7 +77,7 @@ describe("paymentReceivedText", () => {
 
   it("thanks, gives the receipt, and repeats the registration and the event", () => {
     assert.equal(
-      paymentReceivedText(paid),
+      registeredText(paid),
       [
         "Hello Alex Example,",
         "",
@@ -130,25 +106,34 @@ describe("paymentReceivedText", () => {
         "Questions: office@example.org",
       ].join("\n"),
     );
-    assert.equal(paymentReceivedSubject(shared.eventTitle), "You're registered, and your receipt: Spring Gathering");
+    assert.equal(registeredSubject(shared.eventTitle), "You're registered, and your receipt: Spring Gathering");
   });
 
   it("keeps when and where if the public page could not be read", () => {
-    const text = paymentReceivedText({ ...paid, conference: [], pageUrl: null, paymentId: null });
+    const text = registeredText({ ...paid, conference: [], pageUrl: null, paymentId: null });
     assert.equal(text.includes("Friday, April 16, 2027\nMadison"), true);
     assert.equal(text.includes("Your registration page is the link in your first message."), true);
     assert.equal(text.includes("Payment ID"), false);
   });
 
+  it("gives a free registration the same email, with $0.00 as the amount", () => {
+    const free = registeredText({ ...paid, amountCents: 0, method: null, paymentId: null });
+    const swapped = registeredText(paid)
+      .replace("We received your payment of $25.00", "Your registration fee is $0.00")
+      .replace("Amount paid: $25.00", "Amount paid: $0.00")
+      .replace("Paid by: Card, through Stripe\nPayment ID: pi_0000000000example", "Paid by: No payment needed");
+    assert.equal(free, swapped);
+  });
+
   it("names a check and cash", () => {
-    const check = paymentReceivedText({ ...paid, method: "check", checkNumber: "1042", paymentId: null });
+    const check = registeredText({ ...paid, method: "check", checkNumber: "1042", paymentId: null });
     assert.equal(check.includes("Paid by: Check, number 1042"), true);
-    assert.equal(paymentReceivedText({ ...paid, method: "cash", paymentId: null }).includes("Paid by: Cash"), true);
+    assert.equal(registeredText({ ...paid, method: "cash", paymentId: null }).includes("Paid by: Cash"), true);
   });
 
   it("finds the registration page in a stored confirmation", () => {
-    assert.equal(pageUrlFromConfirmation(confirmationText({ ...shared, status: "pending" })), shared.pageUrl);
-    assert.equal(pageUrlFromConfirmation(confirmationText({ ...shared, status: "free", pageUrl: "/r/token" })), null);
+    assert.equal(pageUrlFromConfirmation(paymentDueText({ ...shared })), shared.pageUrl);
+    assert.equal(pageUrlFromConfirmation(paymentDueText({ ...shared, pageUrl: "/r/token" })), null);
     assert.equal(pageUrlFromConfirmation("[removed in preview copy]"), null);
     assert.equal(pageUrlFromConfirmation(null), null);
   });

@@ -1240,3 +1240,9 @@ Fixes that must be in before the attendee app is turned on. There is no migratio
 - The after-event purge turns the event's app off. From 30 days after the event the app cannot be turned on, so no link outlives the purge.
 
 **Done when:** a saved picture of a refunded ticket's code opens a "Do not admit" message; after a ticket is given to someone else the earlier link opens nothing and the people list shows neither person until the new one joins; the check-in desk shows the new person, also after the earlier one registers again; a spelling fix keeps the link; after the purge the purchaser cannot make a link.
+
+### WP-119 The same email for free registrations
+
+Someone whose registration is free gets the email a payer gets, as soon as they register: the thank-you, the receipt with $0.00 as the amount, the registration, and the event's public details. Only the lines about the payment differ. It replaces the short "You're registered" message, which nobody gets any more. There is no migration.
+
+**Done when:** a free sign-up sends one email with every section a payer's has; a sign-up that owes money still gets the request to pay first; a public page that cannot be read leaves the event details out and never stops the registration.

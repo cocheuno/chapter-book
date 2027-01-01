@@ -1,6 +1,6 @@
 import { formatCents } from "./pricing.ts";
 
-export type ConfirmationCopy = {
+export type PaymentDueCopy = {
   purchaserName: string;
   eventTitle: string;
   code: string;
@@ -9,7 +9,6 @@ export type ConfirmationCopy = {
   location: string | null;
   pageUrl: string;
   contactLine: string | null;
-  status: string;
   totalCents: number;
   payUrl: string | null;
   holdUntil: string | null;
@@ -22,32 +21,23 @@ function placeLines(whenLabel: string | null, location: string | null): string[]
   return [whenLabel, location].filter((line): line is string => Boolean(line?.trim()));
 }
 
-/** The text staff copy from the desk. A pending registration says payment is still due. */
-export function confirmationText(input: ConfirmationCopy): string {
-  const lines = [`Hello ${input.purchaserName},`, ""];
-  if (input.status === "pending") {
-    lines.push(
-      `We have your registration for ${input.eventTitle}. It is not complete until payment is received.`,
-      `Code: ${input.code}`,
-      "",
-      "Attendees:",
-      ...input.names,
-      "",
-      `Amount due: ${formatCents(input.totalCents)}`,
-    );
-    if (input.payUrl?.trim()) lines.push(`Pay online: ${input.payUrl.trim()}`);
-    if (input.holdUntil?.trim()) lines.push(`Pay by ${input.holdUntil.trim()} to keep your place.`);
-    // This can arrive after someone has paid. True for a card, a check, and cash alike.
-    lines.push("", ALREADY_PAID_LINE);
-  } else {
-    lines.push(
-      `You're registered for ${input.eventTitle}.`,
-      `Code: ${input.code}`,
-      "",
-      "Attendees:",
-      ...input.names,
-    );
-  }
+/** The first email while payment is still due. */
+export function paymentDueText(input: PaymentDueCopy): string {
+  const lines = [
+    `Hello ${input.purchaserName},`,
+    "",
+    `We have your registration for ${input.eventTitle}. It is not complete until payment is received.`,
+    `Code: ${input.code}`,
+    "",
+    "Attendees:",
+    ...input.names,
+    "",
+    `Amount due: ${formatCents(input.totalCents)}`,
+  ];
+  if (input.payUrl?.trim()) lines.push(`Pay online: ${input.payUrl.trim()}`);
+  if (input.holdUntil?.trim()) lines.push(`Pay by ${input.holdUntil.trim()} to keep your place.`);
+  // This can arrive after someone has paid. True for a card, a check, and cash alike.
+  lines.push("", ALREADY_PAID_LINE);
   const place = placeLines(input.whenLabel, input.location);
   if (place.length) lines.push("", ...place);
   lines.push("", `Your registration page: ${input.pageUrl}`);
@@ -55,9 +45,8 @@ export function confirmationText(input: ConfirmationCopy): string {
   return lines.join("\n");
 }
 
-export function confirmationSubject(status: string, eventTitle: string): string {
-  if (status === "pending") return `Complete your registration: ${eventTitle}`;
-  return `You're registered: ${eventTitle}`;
+export function paymentDueSubject(eventTitle: string): string {
+  return `Complete your registration: ${eventTitle}`;
 }
 
 /** The registration page link inside a stored confirmation. Only its hash is kept elsewhere. */
@@ -67,16 +56,21 @@ export function pageUrlFromConfirmation(text: string | null | undefined): string
 
 export type PaymentMethod = "stripe" | "check" | "cash";
 
-function paidBy(method: PaymentMethod, checkNumber: string | null): string {
+function paidBy(method: PaymentMethod | null, checkNumber: string | null): string {
+  if (method === null) return "No payment needed";
   if (method === "check") return checkNumber?.trim() ? `Check, number ${checkNumber.trim()}` : "Check";
   return method === "cash" ? "Cash" : "Card, through Stripe";
 }
 
-/** One email for a payment: thank you, receipt, registration, and the event's public details. */
-export function paymentReceivedText(input: {
+/**
+ * One email for everyone who is registered: thank you, receipt, registration, and the event's
+ * public details. A free registration gets the same one, with $0.00 as the amount paid.
+ */
+export function registeredText(input: {
   purchaserName: string;
   amountCents: number;
-  method: PaymentMethod;
+  /** Null when the registration was free. */
+  method: PaymentMethod | null;
   checkNumber: string | null;
   paymentId: string | null;
   paidOn: string;
@@ -91,10 +85,14 @@ export function paymentReceivedText(input: {
   /** From conferenceLines. Empty when the public page could not be read. */
   conference: string[];
 }): string {
+  const settled =
+    input.method === null
+      ? `Your registration fee is ${formatCents(input.amountCents)}`
+      : `We received your payment of ${formatCents(input.amountCents)}`;
   const lines = [
     `Hello ${input.purchaserName},`,
     "",
-    `Thank you for registering for ${input.eventTitle}. We received your payment of ${formatCents(input.amountCents)}, and you're registered. We look forward to seeing you.`,
+    `Thank you for registering for ${input.eventTitle}. ${settled}, and you're registered. We look forward to seeing you.`,
     "",
     "PAYMENT RECEIPT",
     "",
@@ -126,6 +124,6 @@ export function paymentReceivedText(input: {
   return lines.join("\n");
 }
 
-export function paymentReceivedSubject(eventTitle: string): string {
+export function registeredSubject(eventTitle: string): string {
   return `You're registered, and your receipt: ${eventTitle}`;
 }

@@ -6,7 +6,7 @@
 
 **When it sends.** Only when `VERCEL_ENV` is `production`, `MAIL_PROVIDER` is `resend`, and `RESEND_API_KEY` is set. A Preview or a local copy never sends, whatever keys it has, because it can hold real addresses.
 
-**What it sends.** The registration confirmation (or the request to pay) as soon as someone registers, and one message with a thank-you, the receipt, the registration and the public page's event details as soon as a registration is paid, whether Stripe reported it or the desk marked it. Plain text, from the From name and From address on the Chapter page, with replies to its Reply-to. The sending address must be on a domain verified with the provider. The reply address can be any mailbox.
+**What it sends.** One message with a thank-you, the receipt, the registration and the public page's event details, as soon as a registration is complete: at once when it is free (the receipt says $0.00), or when it is paid, whether Stripe reported it or the desk marked it. Before that, someone who owes a payment gets the request to pay. Plain text, from the From name and From address on the Chapter page, with replies to its Reply-to. The sending address must be on a domain verified with the provider. The reply address can be any mailbox.
 
 **The queue** (`src/lib/mail/outbox.ts`).
 

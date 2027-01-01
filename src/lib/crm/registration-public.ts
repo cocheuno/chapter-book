@@ -14,7 +14,7 @@ import {
   throttleCount,
 } from "./registration-gate";
 import { calendarHref } from "./calendar-file";
-import { eventWhenText, todayIn } from "./dates";
+import { eventWhenText, todayIn, whenLabelFor } from "./dates";
 import { lowerEmail, nid } from "./ids";
 import { loadMember } from "./member";
 import { splitWalkupName } from "./names";
@@ -22,7 +22,8 @@ import { hashInviteToken, ipKey, newInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { guardianConsentErrors, type GuardianConsentInput } from "@/lib/payments/consent-rules";
 import { mailSwitchNow, newMailStatus, sendSoon } from "@/lib/mail/outbox";
-import { confirmationSubject, confirmationText } from "@/lib/payments/confirmation-text";
+import { conferenceLines } from "@/lib/payments/conference-text";
+import { paymentDueSubject, paymentDueText, registeredSubject, registeredText } from "@/lib/payments/confirmation-text";
 import { paidRegistrationError, payLinkVisible, payUrl, paymentLinkError } from "@/lib/payments/payment-link-rules";
 import {
   blankDetails,
@@ -76,6 +77,7 @@ import {
   type PersonSnap,
   type WebPerson,
 } from "./registration-people";
+import { chapterToday, readConferenceInfo } from "./registration-payment";
 
 export { registrationInput };
 
@@ -738,6 +740,7 @@ export const createRegistration = createServerFn({ method: "POST" })
     const signedIp = ipKey(ip);
 
     const titles = new Map(catalog.parts.map((part) => [part.id, part.title]));
+    const conference = registrationStatus === "free" ? await readConferenceInfo(chapterId, event.eventId) : null;
     try {
       const confirmationId = nid();
       const created = await withTransaction(async (tx) => {
@@ -1062,15 +1065,44 @@ export const createRegistration = createServerFn({ method: "POST" })
             holdLabel = null;
           }
         }
-        await tx`
-          insert into mail_outbox (
-            id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
-            subject, text_body, status
-          ) values (
-            ${confirmationId}, ${chapterId}, ${"transactional"}, ${"registration_confirmation"},
-            ${purchaserEmail}, ${purchaserName}, ${purchaser.id}, ${registrationId},
-            ${confirmationSubject(registrationStatus, event.title)},
-            ${confirmationText({
+        let mail: { subject: string; text: string };
+        if (registrationStatus === "free") {
+          const names = await tx<{ name: string | null }>`
+            select coalesce(nullif(btrim(s.public_title), ''), c.name) as name
+            from chapters c left join site_settings s on s.chapter_id = c.id
+            where c.id = ${chapterId}
+          `;
+          const ticketNames = new Map(catalog.tickets.map((ticket) => [ticket.id, ticket.name]));
+          mail = {
+            subject: registeredSubject(event.title),
+            text: registeredText({
+              purchaserName,
+              amountCents: 0,
+              method: null,
+              checkNumber: null,
+              paymentId: null,
+              paidOn: whenLabelFor(chapterToday(event.chapterTimezone)) ?? "",
+              chapterName: names[0]?.name ?? null,
+              eventTitle: event.title,
+              code,
+              attendees: attendeeNames.map((name, index) => ({
+                name,
+                tickets: plan.lines
+                  .filter((line) => line.attendeeIndex === index)
+                  .map((line) => ticketNames.get(line.ticketId) ?? "")
+                  .filter(Boolean),
+              })),
+              whenLabel: whenText,
+              location: event.location,
+              contactLine: event.contactLine,
+              pageUrl,
+              conference: conference ? conferenceLines(conference) : [],
+            }),
+          };
+        } else {
+          mail = {
+            subject: paymentDueSubject(event.title),
+            text: paymentDueText({
               purchaserName,
               eventTitle: event.title,
               code,
@@ -1079,11 +1111,20 @@ export const createRegistration = createServerFn({ method: "POST" })
               location: event.location,
               pageUrl,
               contactLine: event.contactLine,
-              status: registrationStatus,
               totalCents: plan.totalCents,
               payUrl: payLink || null,
               holdUntil: holdLabel,
-            })},
+            }),
+          };
+        }
+        await tx`
+          insert into mail_outbox (
+            id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
+            subject, text_body, status
+          ) values (
+            ${confirmationId}, ${chapterId}, ${"transactional"}, ${"registration_confirmation"},
+            ${purchaserEmail}, ${purchaserName}, ${purchaser.id}, ${registrationId},
+            ${mail.subject}, ${mail.text},
             ${newMailStatus()}
           )
         `;
