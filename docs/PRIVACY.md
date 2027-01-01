@@ -55,7 +55,7 @@ An admin runs these from the desk. Nothing else rewrites these rows.
 
 ## Attendee app
 
-The public address of an event's app shows only what the event's public page shows, plus each session's room, the directions and the parking note. An attendee's own link opens their name, tickets, registration code and check-in code, so it must be sent only to that attendee. The purchaser can make a link for each attendee on their registration. When staff give a ticket to a different person, the earlier holder's email, links and people-list entry are deleted.
+The public address of an event's app shows only what the event's public page shows, plus each session's room, the directions and the parking note. An attendee's own link opens their name, tickets, registration code and check-in code, so it must be sent only to that attendee. The purchaser can make a link for each attendee on their registration. When staff give a ticket to a different person, the earlier holder's email, form answers, emergency contact, links and people-list entry are deleted from it, and the ticket moves to the new person's own contact record.
 
 The people list is for adults with a complete registration. It holds only those who joined it: name, what they do and where they are from, what to ask them about, and their email if they chose to show it. An attendee who leaves the list disappears from it at once. What they typed is kept, for them and in the admin's full export, until Forget or the after-event purge.
 

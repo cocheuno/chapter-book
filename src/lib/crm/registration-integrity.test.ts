@@ -17,7 +17,7 @@ function section(source: string, start: string, end: string): string {
 describe("registration integrity", () => {
   it("creates a registration in one transaction and does not undo by hand", () => {
     const source = readFileSync(join(root, "src/lib/crm/registration-public.ts"), "utf8");
-    const create = section(source, "export const createRegistration", "async function placeParticipation");
+    const create = section(source, "export const createRegistration", "export const getManagePage");
     assert.equal(create.includes("withTransaction"), true);
     assert.equal(source.includes("undos"), false);
     const body = create.slice(create.indexOf("withTransaction"));
@@ -38,7 +38,7 @@ describe("registration integrity", () => {
 
   it("leaves lapsed holds for the desk, and mark paid reopens an expired registration", () => {
     const publicSource = readFileSync(join(root, "src/lib/crm/registration-public.ts"), "utf8");
-    const create = section(publicSource, "export const createRegistration", "async function placeParticipation");
+    const create = section(publicSource, "export const createRegistration", "export const getManagePage");
     assert.equal(create.includes("expireLapsedHolds"), false);
     const desk = readFileSync(join(root, "src/lib/crm/registration-desk.ts"), "utf8");
     const mark = section(desk, "export const markRegistrationPaid", "export const clearRegistrationReview");
@@ -61,7 +61,7 @@ describe("registration integrity", () => {
 
   it("caps public sign-up and tells staff when a registration links to a contact", () => {
     const publicSource = readFileSync(join(root, "src/lib/crm/registration-public.ts"), "utf8");
-    const create = section(publicSource, "export const createRegistration", "async function placeParticipation");
+    const create = section(publicSource, "export const createRegistration", "export const getManagePage");
     assert.equal(create.includes("register-ok:"), true);
     assert.equal(create.includes("purchaserRefuses"), true);
     assert.equal(create.includes("countsAsFailure"), true);

@@ -105,13 +105,20 @@ export const forgetPerson = createServerFn({ method: "POST" })
         set notes = null, dietary_for_this_event = null, guest_name = null
         where person_id = ${personId} and chapter_id = ${chapterId}
       `;
+      // Tickets this person gave to someone else. Their name is still in those messages and log entries.
+      const given = await tx<{ attendee_id: string; registration_id: string; full_name: string | null }>`
+        select a.id as attendee_id, a.registration_id, l.detail->>'from' as full_name
+        from audit_log l
+        join registration_attendees a on a.id = l.entity_id and a.chapter_id = l.chapter_id
+        where l.chapter_id = ${chapterId} and l.entity = 'registration_attendee'
+          and l.detail->>'fromPersonId' = ${personId}
+      `;
       const nameRows = await tx<{ full_name: string }>`
         select distinct given_name || ' ' || family_name as full_name
         from registration_attendees
         where person_id = ${personId} and chapter_id = ${chapterId}
       `;
-      const attendeeNames = nameRows
-        .map((row) => row.full_name)
+      const attendeeNames = [...new Set([...nameRows, ...given].map((row) => row.full_name ?? ""))]
         .filter((name) => name.trim().length > 0)
         .sort((left, right) => right.length - left.length);
       for (const fullName of attendeeNames) {
@@ -124,10 +131,13 @@ export const forgetPerson = createServerFn({ method: "POST" })
               end
           where chapter_id = ${chapterId}
             and template_key in ('registration_confirmation', 'registration_paid')
-            and registration_id in (
-              select a.registration_id
-              from registration_attendees a
-              where a.person_id = ${personId} and a.chapter_id = ${chapterId}
+            and (
+              registration_id = any(${given.map((row) => row.registration_id)}::text[])
+              or registration_id in (
+                select a.registration_id
+                from registration_attendees a
+                where a.person_id = ${personId} and a.chapter_id = ${chapterId}
+              )
             )
         `;
       }
@@ -154,9 +164,12 @@ export const forgetPerson = createServerFn({ method: "POST" })
         set detail = '{"forgotten": true}'::jsonb
         where chapter_id = ${chapterId}
           and entity = 'registration_attendee'
-          and entity_id in (
-            select a.id from registration_attendees a
-            where a.person_id = ${personId} and a.chapter_id = ${chapterId}
+          and (
+            entity_id = any(${given.map((row) => row.attendee_id)}::text[])
+            or entity_id in (
+              select a.id from registration_attendees a
+              where a.person_id = ${personId} and a.chapter_id = ${chapterId}
+            )
           )
       `;
       await tx`

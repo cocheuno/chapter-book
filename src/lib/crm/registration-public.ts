@@ -17,8 +17,7 @@ import { calendarHref } from "./calendar-file";
 import { eventWhenText, todayIn } from "./dates";
 import { lowerEmail, nid } from "./ids";
 import { loadMember } from "./member";
-import { composePersonName, splitWalkupName } from "./names";
-import { findPersonByEmail } from "./person-emails";
+import { splitWalkupName } from "./names";
 import { hashInviteToken, ipKey, newInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { guardianConsentErrors, type GuardianConsentInput } from "@/lib/payments/consent-rules";
@@ -69,6 +68,14 @@ import {
 } from "@/lib/payments/registration-rules";
 import { latestGuardianText, writeOnlineConsent } from "./consent";
 import { registrationInput } from "./registration-input";
+import {
+  createWebPerson,
+  isUniqueViolation,
+  personByEmail,
+  placeParticipation,
+  type PersonSnap,
+  type WebPerson,
+} from "./registration-people";
 
 export { registrationInput };
 
@@ -99,22 +106,6 @@ type RegistrationEvent = {
   publicTitle: string | null;
   theme: string | null;
 };
-
-type PersonSnap = {
-  id: string;
-  display_name: string;
-  given_name: string | null;
-  family_name: string | null;
-  dietary: string | null;
-  religious_title: string | null;
-  academic_title: string | null;
-  city: string | null;
-  state: string | null;
-  phone: string | null;
-  forgotten_at: Date | string | null;
-};
-
-type WebPerson = PersonSnap & { created: boolean; linkedByEmail: boolean };
 
 function readEnv(name: string): string | undefined {
   if (typeof process === "undefined") return undefined;
@@ -154,12 +145,6 @@ function storedPaymentLink(value: string | null | undefined): string | null {
   const env = typeof process === "undefined" ? undefined : process.env.VERCEL_ENV;
   if (paymentLinkError(url, env)) return null;
   return url;
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  if (err && typeof err === "object" && "code" in err && (err as { code?: unknown }).code === "23505") return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  return /duplicate key|unique constraint|unique index|23505/i.test(msg);
 }
 
 function clientIp(): string {
@@ -522,91 +507,6 @@ function profileForNewPerson(
     dietary: storedDietary(details?.dietaryTags ?? [], dietaryText),
     roleKey: personRoleKey(roleKey),
   };
-}
-
-async function createWebPerson(
-  sql: Sql,
-  chapterId: string,
-  input: {
-    givenName: string;
-    familyName: string | null;
-    email: string | null;
-    phone: string | null;
-    newsConsent: "yes" | "no";
-    profile?: {
-      religiousTitle: string | null;
-      academicTitle: string | null;
-      city: string | null;
-      state: string | null;
-      dietary: string | null;
-      roleKey: string | null;
-    };
-  },
-): Promise<WebPerson> {
-  const givenName = input.givenName.trim();
-  const familyName = (input.familyName ?? "").trim();
-  const displayName = composePersonName({ givenName, familyName });
-  const id = nid();
-  const profile = input.profile;
-  const roleKey = profile?.roleKey || "friend";
-  try {
-    await withSavepoint(sql, async () => {
-      await sql`
-        insert into persons (
-          id, chapter_id, display_name, given_name, family_name, email, phone,
-          source, country, news_consent, news_consent_at,
-          religious_title, academic_title, city, state, dietary
-        ) values (
-          ${id}, ${chapterId}, ${displayName}, ${givenName || null}, ${familyName || null}, ${input.email}, ${input.phone},
-          ${"web"}, ${"United States"}, ${input.newsConsent},
-          case when ${input.newsConsent} = 'yes' then now() else null end,
-          ${profile?.religiousTitle ?? null}, ${profile?.academicTitle ?? null},
-          ${profile?.city ?? null}, ${profile?.state ?? null}, ${profile?.dietary ?? null}
-        )
-      `;
-    });
-    await sql`insert into person_roles (person_id, role_key) values (${id}, ${roleKey})`;
-    return {
-      id,
-      display_name: displayName,
-      given_name: givenName || null,
-      family_name: familyName || null,
-      dietary: profile?.dietary ?? null,
-      religious_title: profile?.religiousTitle ?? null,
-      academic_title: profile?.academicTitle ?? null,
-      city: profile?.city ?? null,
-      state: profile?.state ?? null,
-      phone: input.phone,
-      forgotten_at: null,
-      created: true,
-      linkedByEmail: false,
-    };
-  } catch (err) {
-    if (!isUniqueViolation(err) || input.email) throw err;
-    const existing = await sql<PersonSnap>`
-      select id, display_name, given_name, family_name, dietary,
-        religious_title, academic_title, city, state, phone, forgotten_at
-      from persons
-      where chapter_id = ${chapterId} and email is null and lower(display_name) = ${displayName.toLowerCase()}
-      limit 1
-    `;
-    const row = existing[0];
-    if (!row) throw err;
-    return { ...row, created: false, linkedByEmail: false };
-  }
-}
-
-async function personByEmail(sql: Sql, chapterId: string, email: string): Promise<PersonSnap | null> {
-  const found = await findPersonByEmail(sql, chapterId, email);
-  if (!found) return null;
-  const rows = await sql<PersonSnap>`
-    select id, display_name, given_name, family_name, dietary,
-      religious_title, academic_title, city, state, phone, forgotten_at
-    from persons
-    where id = ${found.id} and chapter_id = ${chapterId}
-    limit 1
-  `;
-  return rows[0] ?? null;
 }
 
 async function fillBlankFields(
@@ -1223,71 +1123,6 @@ export const createRegistration = createServerFn({ method: "POST" })
       throw err;
     }
   });
-
-async function placeParticipation(
-  sql: Sql,
-  input: {
-    chapterId: string;
-    eventId: string;
-    personId: string;
-    attendeeId: string;
-    dietary: string | null;
-  },
-): Promise<string> {
-  const existing = await sql<{ id: string; guest_status: string | null }>`
-    select id, guest_status
-    from participations
-    where chapter_id = ${input.chapterId} and event_id = ${input.eventId}
-      and person_id = ${input.personId} and party_type = 'person'
-    limit 1
-  `;
-  const updateRow = async (row: { id: string; guest_status: string | null }) => {
-    await sql`
-      update registration_attendees set
-        prior_guest_status = ${row.guest_status},
-        created_participation = false
-      where id = ${input.attendeeId} and chapter_id = ${input.chapterId}
-    `;
-    await sql`
-      update participations set
-        guest_status = 'attending',
-        registration_attendee_id = ${input.attendeeId}
-      where id = ${row.id} and chapter_id = ${input.chapterId}
-    `;
-    return row.id;
-  };
-  if (existing[0]) return updateRow(existing[0]);
-  const id = nid();
-  try {
-    await withSavepoint(sql, async () => {
-      await sql`
-        insert into participations (
-          id, chapter_id, event_id, party_type, person_id, kind_key, guest_status, source,
-          party_size, dietary_for_this_event, registration_attendee_id
-        ) values (
-          ${id}, ${input.chapterId}, ${input.eventId}, ${"person"}, ${input.personId}, ${"guest"},
-          ${"attending"}, ${"web"}, ${1}, ${input.dietary}, ${input.attendeeId}
-        )
-      `;
-    });
-  } catch (err) {
-    if (!isUniqueViolation(err)) throw err;
-    const again = await sql<{ id: string; guest_status: string | null }>`
-      select id, guest_status
-      from participations
-      where chapter_id = ${input.chapterId} and event_id = ${input.eventId}
-        and person_id = ${input.personId} and party_type = 'person'
-      limit 1
-    `;
-    if (!again[0]) throw err;
-    return updateRow(again[0]);
-  }
-  await sql`
-    update registration_attendees set created_participation = true
-    where id = ${input.attendeeId} and chapter_id = ${input.chapterId}
-  `;
-  return id;
-}
 
 export const getManagePage = createServerFn({ method: "GET" })
   .validator((token: string) => z.string().min(1).max(200).parse(token))

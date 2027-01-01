@@ -232,6 +232,12 @@ export function readDetails(value: unknown): RegistrationDetails | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** What stays on a ticket given to someone else: only that the refund policy was accepted when it was bought. */
+export function transferredDetails(value: unknown): DetailsDraft | null {
+  const details = readDetails(value);
+  return details ? { ...blankDetails(), refundAcknowledged: details.refundAcknowledged } : null;
+}
+
 /** On the form when the chapter will send housing and hotel information by hand. */
 export const HOUSING_INFO_LABEL = "Please send me housing and hotel information";
 
