@@ -92,6 +92,8 @@ function RegistrationsInner() {
   const [renameId, setRenameId] = useState<string | null>(null);
   const [givenName, setGivenName] = useState("");
   const [familyName, setFamilyName] = useState("");
+  const [newHolder, setNewHolder] = useState<boolean | null>(null);
+  const [holderEmail, setHolderEmail] = useState("");
 
   const load = useCallback(() => {
     return getRegistrationDesk({ data: eventId }).then(setData);
@@ -386,7 +388,7 @@ function RegistrationsInner() {
             onClick={() => {
               if (
                 !window.confirm(
-                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links and people-list entries? Names, tickets, payments, housing nights, and signed consent names and dates stay.",
+                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links and people-list entries? The attendee app is turned off for good. Names, tickets, payments, housing nights, and signed consent names and dates stay.",
                 )
               ) {
                 return;
@@ -435,12 +437,29 @@ function RegistrationsInner() {
               setRenameId(attendee.id);
               setGivenName(attendee.givenName);
               setFamilyName(attendee.familyName);
+              setNewHolder(null);
+              setHolderEmail("");
             }}
+            newHolder={newHolder}
+            holderEmail={holderEmail}
+            onNewHolder={setNewHolder}
+            onHolderEmail={setHolderEmail}
             onStopRename={() => setRenameId(null)}
             onSaveRename={(attendeeId) => {
+              if (newHolder === null) return;
               void run(
-                () => renameAttendee({ data: { eventId, attendeeId, givenName, familyName } }),
-                "Name saved",
+                () =>
+                  renameAttendee({
+                    data: {
+                      eventId,
+                      attendeeId,
+                      givenName,
+                      familyName,
+                      newHolder,
+                      ...(newHolder ? { email: holderEmail.trim() } : {}),
+                    },
+                  }),
+                newHolder ? "Ticket given to the new person" : "Name saved",
               );
             }}
             onCancelAttendee={(attendee) => {
@@ -640,6 +659,10 @@ function RegistrationCard({
   familyName,
   onGivenName,
   onFamilyName,
+  newHolder,
+  holderEmail,
+  onNewHolder,
+  onHolderEmail,
   onStartRename,
   onStopRename,
   onSaveRename,
@@ -662,6 +685,10 @@ function RegistrationCard({
   familyName: string;
   onGivenName: (value: string) => void;
   onFamilyName: (value: string) => void;
+  newHolder: boolean | null;
+  holderEmail: string;
+  onNewHolder: (value: boolean) => void;
+  onHolderEmail: (value: string) => void;
   onStartRename: (attendee: Attendee) => void;
   onStopRename: () => void;
   onSaveRename: (attendeeId: string) => void;
@@ -897,7 +924,42 @@ function RegistrationCard({
               >
                 <Input value={givenName} onChange={(event) => onGivenName(event.target.value)} aria-label="Given name" />
                 <Input value={familyName} onChange={(event) => onFamilyName(event.target.value)} aria-label="Family name" />
-                <Button type="submit" disabled={busy}>
+                <fieldset className="w-full space-y-1 text-sm">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`holder-${attendee.id}`}
+                      checked={newHolder === false}
+                      onChange={() => onNewHolder(false)}
+                    />
+                    Same person, fix the name
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`holder-${attendee.id}`}
+                      checked={newHolder === true}
+                      onChange={() => onNewHolder(true)}
+                    />
+                    The ticket now belongs to a different person
+                  </label>
+                </fieldset>
+                {newHolder ? (
+                  <div className="w-full space-y-1">
+                    <Input
+                      type="email"
+                      value={holderEmail}
+                      onChange={(event) => onHolderEmail(event.target.value)}
+                      placeholder="New person's email (optional)"
+                      aria-label="New person's email"
+                    />
+                    <p className="text-sm text-muted">
+                      The earlier person's email is removed from this ticket. Their attendee app link stops opening, and
+                      what they wrote in the app is deleted.
+                    </p>
+                  </div>
+                ) : null}
+                <Button type="submit" disabled={busy || newHolder === null}>
                   Save
                 </Button>
                 <Button type="button" variant="ghost" disabled={busy} onClick={onStopRename}>

@@ -1230,3 +1230,13 @@ A person's page lists their events with the date and how they stand: attended, r
 ### WP-116 Payment messages for automatic payments
 
 What a payer reads no longer suggests that a person must record the payment first. The return page, the thank-you page, the sign-up email and the attendee app now say that a card payment is usually confirmed within a few minutes, or that something happens once the chapter receives the payment, which also holds for a check or cash. They still say not to pay twice, and the two pages shown after a card payment say when to contact the chapter. Only the wording changes.
+
+### WP-117 Closed tickets, transferred tickets and the end of the attendee app
+
+Fixes that must be in before the attendee app is turned on. There is no migration.
+
+- A refunded, cancelled or expired ticket says "Do not admit" on the check-in desk, in the list and when its code is scanned, and has no "Attended" button. The server refuses it too. Staff can still let the person in: by setting them to attending on the guest list, or with Walk-up, which asks first.
+- "Rename" on the Registrations desk asks whether it is the same person or a different one. For a different person it deletes the earlier holder's email, app links and people-list entry, and takes the new person's email.
+- The after-event purge turns the event's app off. From 30 days after the event the app cannot be turned on, so no link outlives the purge.
+
+**Done when:** a saved picture of a refunded ticket's code opens a "Do not admit" message; after a ticket is given to someone else the earlier link opens nothing and the people list shows neither person until the new one joins; a spelling fix keeps the link; after the purge the purchaser cannot make a link.

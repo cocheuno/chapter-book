@@ -329,7 +329,11 @@ function InvitesInner() {
                 <Select
                   value={p.guest_status ?? "no_response"}
                   className="w-40"
-                  onChange={(e) => updateParticipation({ data: { id: p.id, guestStatus: e.target.value } }).then(load)}
+                  onChange={(e) =>
+                    updateParticipation({ data: { id: p.id, guestStatus: e.target.value } })
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Could not save"))
+                      .then(load)
+                  }
                 >
                   {["no_response", "attending", "declined", "waitlisted", "attended", "no_show"].map((s) => (
                     <option key={s} value={s}>

@@ -359,6 +359,23 @@ export function restoredGuestStatus(priorStatus: string | null, createdParticipa
   return prior || "declined";
 }
 
+export type ClosedTicket = "refunded" | "cancelled" | "not paid in time";
+
+/** Why a registered ticket no longer admits anyone, or null while it still does. */
+export function closedTicket(ticket: { status: string; cancelled: boolean }): ClosedTicket | null {
+  if (ticket.status === "refunded") return "refunded";
+  if (ticket.status === "expired") return "not paid in time";
+  return ticket.cancelled || ticket.status === "cancelled" ? "cancelled" : null;
+}
+
+/**
+ * A closed ticket stops check-in. Two people are still let through: someone staff have on the
+ * guest list as attending without the ticket, and someone who was already checked in.
+ */
+export function closedTicketStops(closed: ClosedTicket | null, guestStatus: string | null): boolean {
+  return closed !== null && guestStatus !== "attending" && guestStatus !== "attended";
+}
+
 export function duplicateRegistrationMessage(): string {
   return "This person may already be registered for this event. Use the link on your confirmation page, or contact the chapter.";
 }
