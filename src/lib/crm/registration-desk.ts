@@ -1,14 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getSql, withSavepoint, withTransaction } from "@/lib/db";
+import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { csvRow } from "./csv";
-import { eventWhenText, todayIn } from "./dates";
+import { todayIn } from "./dates";
 import { recordAudit } from "./audit";
 import { issueConsentLink, readConsentDetail, recordPaperConsent } from "./consent";
 import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
 import { composePersonName } from "./names";
+import { cancelHeldMail, readConferenceInfo, recordPayment } from "./registration-payment";
 import {
   CHANGES_TASK_PREFIX,
   pendingRoleKey,
@@ -17,8 +18,7 @@ import {
   type ReviewField,
 } from "@/lib/payments/person-sync";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
-import { newMailStatus, sendSoon } from "@/lib/mail/outbox";
-import { pageUrlFromConfirmation, paymentReceivedSubject, paymentReceivedText } from "@/lib/payments/confirmation-text";
+import { sendSoon } from "@/lib/mail/outbox";
 import {
   amountMismatch,
   parseStripePaymentId,
@@ -43,8 +43,6 @@ import {
 } from "@/lib/payments/registration-details";
 import {
   holdLapsed,
-  paidAfterExpiryNote,
-  payableStatus,
   restoredGuestStatus,
 } from "@/lib/payments/registration-rules";
 
@@ -55,12 +53,6 @@ const nameField = z.string().trim().min(1).max(100);
 function asNumber(value: number | string | null | undefined): number {
   const n = Number(value ?? 0);
   return Number.isFinite(n) ? n : 0;
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  if (err && typeof err === "object" && "code" in err && (err as { code?: unknown }).code === "23505") return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  return /duplicate key|unique constraint|unique index|23505/i.test(msg);
 }
 
 function asNumberOrNull(value: number | string | null | undefined): number | null {
@@ -179,60 +171,6 @@ async function releaseAttendee(sql: Sql, chapterId: string, eventId: string, att
   return true;
 }
 
-/** Puts an expired registration's people and seats back. Does not check capacity. */
-async function reopenExpiredRegistration(
-  sql: Sql,
-  input: { chapterId: string; eventId: string; registrationId: string },
-): Promise<{ overCapacity: boolean }> {
-  const attendees = await sql<{ id: string }>`
-    select id from registration_attendees
-    where registration_id = ${input.registrationId}
-      and chapter_id = ${input.chapterId}
-      and cancelled_at is not null
-  `;
-  const touched = new Set<string>();
-  for (const attendee of attendees) {
-    const cleared = await sql<{ id: string }>`
-      update registration_attendees set cancelled_at = null
-      where id = ${attendee.id} and chapter_id = ${input.chapterId} and cancelled_at is not null
-      returning id
-    `;
-    if (!cleared[0]) continue;
-    const parts = await sql<{ part_id: string }>`
-      select distinct tp.part_id
-      from attendee_items ai
-      join registration_attendees a on a.id = ai.attendee_id and a.chapter_id = ${input.chapterId}
-      join ticket_type_parts tp on tp.ticket_type_id = ai.ticket_type_id
-      join event_parts p on p.id = tp.part_id and p.chapter_id = a.chapter_id and p.event_id = ${input.eventId}
-      where ai.attendee_id = ${attendee.id}
-    `;
-    for (const partId of Object.keys(partReleases(parts.map((part) => part.part_id)))) {
-      const moved = await sql<{ id: string }>`
-        update event_parts set taken = taken + 1
-        where id = ${partId} and chapter_id = ${input.chapterId}
-        returning id
-      `;
-      if (moved[0]) touched.add(partId);
-    }
-    await sql`
-      update participations set guest_status = 'attending'
-      where chapter_id = ${input.chapterId}
-        and registration_attendee_id = ${attendee.id}
-        and guest_status is distinct from 'attended'
-    `;
-  }
-  let overCapacity = false;
-  for (const partId of touched) {
-    const rows = await sql<{ capacity: number | string | null; taken: number | string }>`
-      select capacity, taken from event_parts
-      where id = ${partId} and chapter_id = ${input.chapterId}
-    `;
-    const row = rows[0];
-    if (row && row.capacity != null && asNumber(row.taken) > asNumber(row.capacity)) overCapacity = true;
-  }
-  return { overCapacity };
-}
-
 /**
  * Expires this event's pending registrations whose hold has lapsed.
  * Caller runs this inside a transaction, after locking the event.
@@ -290,16 +228,6 @@ async function cancelOpenAttendees(sql: Sql, chapterId: string, eventId: string,
     if (await releaseAttendee(sql, chapterId, eventId, row.id)) cancelled += 1;
   }
   return cancelled;
-}
-
-/** Mail that has not gone out yet is no longer true once the registration changes. */
-async function cancelHeldMail(sql: Sql, chapterId: string, registrationId: string) {
-  await sql`
-    update mail_outbox set status = 'cancelled', send_after = null
-    where chapter_id = ${chapterId} and registration_id = ${registrationId}
-      and status in ('held', 'queued', 'sending', 'failed')
-    returning id
-  `;
 }
 
 export const getRegistrationDesk = createServerFn({ method: "GET" })
@@ -876,175 +804,37 @@ export const markRegistrationPaid = createServerFn({ method: "POST" })
     if (method === "stripe" && !stripePayment) throw new Error("Enter the Stripe payment ID (it starts with pi_).");
     const note = data.note?.trim() ? data.note.trim() : null;
     const checkNumber = method === "check" ? (data.checkNumber ?? "").trim() : null;
+    const conference = await readConferenceInfo(member.chapterId, data.eventId);
     const paidMailId = nid();
     const saved = await withTransaction(async (tx) => {
       const event = await tx<{ id: string }>`
         select id from events where id = ${data.eventId} and chapter_id = ${member.chapterId} for update
       `;
       if (!event[0]) throw new Error("Event not found");
-      const locked = await tx<{ id: string }>`
-        select id from registrations where id = ${data.registrationId} and chapter_id = ${member.chapterId} for update
-      `;
-      if (!locked[0]) throw new Error("This registration is not awaiting payment.");
-      const rows = await tx<{
-        id: string;
-        code: string;
-        status: string;
-        total_cents: number | string;
-        currency: string;
-        event_id: string;
-        purchaser_name: string;
-        purchaser_email: string;
-        purchaser_person_id: string | null;
-      }>`
-        select id, code, status, total_cents, currency, event_id,
-          purchaser_name, purchaser_email, purchaser_person_id
-        from registrations
-        where id = ${data.registrationId} and chapter_id = ${member.chapterId}
+      const rows = await tx<{ event_id: string; total_cents: number | string }>`
+        select event_id, total_cents from registrations
+        where id = ${data.registrationId} and chapter_id = ${member.chapterId} for update
       `;
       const current = rows[0];
-      if (!current || current.event_id !== data.eventId || !payableStatus(current.status)) {
+      if (!current || current.event_id !== data.eventId) {
         throw new Error("This registration is not awaiting payment.");
       }
-      const expectedCents = asNumber(current.total_cents);
       if (data.amountConfirmed !== true) {
-        const mismatch = amountMismatch(expectedCents, amountCents);
+        const mismatch = amountMismatch(asNumber(current.total_cents), amountCents);
         if (mismatch) throw new Error(mismatch);
       }
-      if (method === "stripe" && stripePayment) {
-        const existing = await tx<{ code: string }>`
-          select r.code
-          from payments p
-          join registrations r on r.id = p.registration_id and r.chapter_id = p.chapter_id
-          where p.chapter_id = ${member.chapterId}
-            and (p.stripe_payment_intent_id = ${stripePayment.id} or p.stripe_charge_id = ${stripePayment.id})
-          limit 1
-        `;
-        if (existing[0]) {
-          throw new Error(`That Stripe payment is already recorded for registration ${existing[0].code}.`);
-        }
-      }
-      const expired = current.status === "expired";
-      const reopened = expired
-        ? await reopenExpiredRegistration(tx, {
-            chapterId: member.chapterId,
-            eventId: data.eventId,
-            registrationId: current.id,
-          })
-        : null;
-      try {
-        await withSavepoint(tx, async () => {
-          await tx`
-            insert into payments (
-              id, chapter_id, registration_id, kind, method, amount_cents, currency, recorded_by, note,
-              check_number, stripe_payment_intent_id, stripe_charge_id
-            ) values (
-              ${nid()}, ${member.chapterId}, ${current.id}, ${"charge"}, ${method},
-              ${amountCents}, ${current.currency || "usd"}, ${member.userId}, ${note},
-              ${checkNumber},
-              ${stripePayment?.column === "stripe_payment_intent_id" ? stripePayment.id : null},
-              ${stripePayment?.column === "stripe_charge_id" ? stripePayment.id : null}
-            )
-          `;
-        });
-      } catch (err) {
-        if (method === "stripe" && isUniqueViolation(err)) {
-          throw new Error("That Stripe payment is already recorded for another registration.");
-        }
-        throw err;
-      }
-      const saved = expired
-        ? await tx<{ id: string }>`
-            update registrations
-            set status = 'paid', paid_at = now(), needs_review = ${paidAfterExpiryNote(reopened?.overCapacity === true)}
-            where id = ${current.id} and chapter_id = ${member.chapterId} and status in ('pending','expired')
-            returning id
-          `
-        : await tx<{ id: string }>`
-            update registrations
-            set status = 'paid', paid_at = now()
-            where id = ${current.id} and chapter_id = ${member.chapterId} and status in ('pending','expired')
-            returning id
-          `;
-      if (!saved[0]) throw new Error("This registration is not awaiting payment.");
-      const eventRows = await tx<{
-        title: string;
-        starts_at: Date | string | null;
-        timezone: string | null;
-        chapter_timezone: string | null;
-        contact_line: string | null;
-        when_label: string | null;
-        location: string | null;
-        starts_on: string | null;
-      }>`
-        select e.title, e.starts_at, e.timezone, c.timezone as chapter_timezone, c.contact_line,
-          i.when_label, i.location, i.starts_on
-        from events e
-        join chapters c on c.id = e.chapter_id
-        left join site_items i on i.id = e.public_item_id and i.chapter_id = e.chapter_id
-        where e.id = ${data.eventId} and e.chapter_id = ${member.chapterId}
-      `;
-      const eventRow = eventRows[0];
-      const attendeeRows = await tx<{ given_name: string; family_name: string }>`
-        select given_name, family_name
-        from registration_attendees
-        where registration_id = ${current.id} and chapter_id = ${member.chapterId} and cancelled_at is null
-        order by given_name, family_name, id
-      `;
-      const confirmations = await tx<{ text_body: string }>`
-        select text_body from mail_outbox
-        where chapter_id = ${member.chapterId} and registration_id = ${current.id}
-          and template_key = 'registration_confirmation'
-        order by created_at desc, id desc
-        limit 1
-      `;
-      await cancelHeldMail(tx, member.chapterId, current.id);
-      if (eventRow) {
-        const eventZone = (eventRow.timezone ?? "").trim() || (eventRow.chapter_timezone ?? "").trim();
-        await tx`
-          insert into mail_outbox (
-            id, chapter_id, stream, template_key, to_address, to_name, person_id, registration_id,
-            subject, text_body, status
-          ) values (
-            ${paidMailId}, ${member.chapterId}, ${"transactional"}, ${"registration_paid"},
-            ${current.purchaser_email}, ${current.purchaser_name}, ${current.purchaser_person_id}, ${current.id},
-            ${paymentReceivedSubject(eventRow.title)},
-            ${paymentReceivedText({
-              purchaserName: current.purchaser_name,
-              amountCents,
-              eventTitle: eventRow.title,
-              code: current.code,
-              names: attendeeRows.map((person) => `${person.given_name} ${person.family_name}`.trim()),
-              whenLabel: eventWhenText({
-                whenLabel: eventRow.when_label,
-                startsOn: eventRow.starts_on,
-                startsAt: eventRow.starts_at,
-                timeZone: eventZone,
-              }),
-              location: eventRow.location,
-              contactLine: eventRow.contact_line,
-              pageUrl: pageUrlFromConfirmation(confirmations[0]?.text_body),
-            })},
-            ${newMailStatus()}
-          )
-        `;
-      }
-      await recordAudit(tx, {
+      await recordPayment(tx, {
         chapterId: member.chapterId,
+        eventId: data.eventId,
+        registrationId: data.registrationId,
         actor: member.userId,
-        action: "registration_marked_paid",
-        entity: "registration",
-        entityId: current.id,
-        detail: {
-          code: current.code,
-          eventId: data.eventId,
-          expectedCents,
-          amountCents,
-          method,
-          ...(method === "check" && checkNumber ? { checkNumber } : {}),
-          ...(method === "stripe" && stripePayment ? { stripePaymentId: stripePayment.id } : {}),
-          ...(expired ? { afterExpiry: true, overCapacity: reopened?.overCapacity === true } : {}),
-        },
+        amountCents,
+        method,
+        stripePayment,
+        checkNumber,
+        note,
+        mailId: paidMailId,
+        conference,
       });
       return { ok: true as const };
     });

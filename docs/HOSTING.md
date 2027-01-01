@@ -36,6 +36,7 @@ The database variables come from Vercel's Neon integration; the others are typed
 | `RESEND_API_KEY` | **Production** only. A Resend key limited to sending. |
 | `CRON_SECRET` | **Production** only. 16 or more letters and digits. Vercel sends it with the daily run that sends waiting mail; without it that run is refused. |
 | `MAIL_WEBHOOK_SECRET` | **Production** only. The signing secret (`whsec_…`) of the Resend webhook. Without it, bounce and complaint notices are refused. |
+| `STRIPE_WEBHOOK_SECRET` | **Production** only. The signing secret (`whsec_…`) of the Stripe event destination for `/api/stripe/events`. Without it, card payments are marked paid by hand. See PAYMENTS-RUNBOOK.md. |
 
 Do not paste these into GitHub, Slack, or chat.
 

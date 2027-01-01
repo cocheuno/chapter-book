@@ -18,7 +18,8 @@ import { addPersonEmail, listPersonEmails, makeMainEmail, removePersonEmail } fr
 import { getMergePreview, mergePeople } from "@/lib/crm/person-merge-server";
 import { clearanceLabel } from "@/lib/crm/safe-environment";
 import { setSafeEnvironment } from "@/lib/crm/safe-environment-server";
-import { attendanceLine } from "@/lib/crm/engagement";
+import { attendanceLine, gatheringStatus } from "@/lib/crm/engagement";
+import { formatWhen } from "@/lib/crm/format";
 import { listedName } from "@/lib/crm/names";
 import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { PERSON_STATUSES, deceasedMark } from "@/lib/crm/person-status";
@@ -529,7 +530,7 @@ function PersonInner() {
       ) : null}
 
       <section>
-        <h2 className="mb-2 font-display text-xl">Gatherings</h2>
+        <h2 className="mb-2 font-display text-xl">Events</h2>
         {data.celebrated.length > 0 && (
           <p className="mb-2 text-sm text-muted">Celebrant for {data.celebrated.map((e) => e.title).join("; ")}</p>
         )}
@@ -537,11 +538,24 @@ function PersonInner() {
           {data.gatherings.map((g) => (
             <li key={g.event_id + g.kind_key}>
               <Link to="/events/$eventId" params={{ eventId: g.event_id }} className="block px-4 py-3 hover:bg-paper-2">
-                {g.title} · {g.kind_key} · {g.guest_status ?? ""}
+                <span className="block">{g.title}</span>
+                <span className="block text-sm text-muted">
+                  {[
+                    g.starts_at ? formatWhen(g.starts_at, "date", g.timezone ?? undefined) : "",
+                    g.kind_key.replaceAll("_", " "),
+                    gatheringStatus({
+                      guestStatus: g.guest_status,
+                      checkedIn: g.checked_in,
+                      registrationStatus: g.registration_status,
+                    }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </Link>
             </li>
           ))}
-          {data.gatherings.length === 0 && <li className="px-4 py-3 text-muted">No gatherings yet.</li>}
+          {data.gatherings.length === 0 && <li className="px-4 py-3 text-muted">No events yet.</li>}
         </ul>
       </section>
 

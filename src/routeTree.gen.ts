@@ -38,6 +38,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMailDrainRouteImport } from './routes/api/mail/drain'
 import { Route as ApiMailEventsRouteImport } from './routes/api/mail/events'
 import { Route as ApiSiteImageIdRouteImport } from './routes/api/site-image/$id'
+import { Route as ApiStripeEventsRouteImport } from './routes/api/stripe/events'
 import { Route as EventsEventIdIndexRouteImport } from './routes/events/$eventId/index'
 import { Route as EventsEventIdCheckInRouteImport } from './routes/events/$eventId/check-in'
 import { Route as EventsEventIdInvitesRouteImport } from './routes/events/$eventId/invites'
@@ -195,6 +196,11 @@ const ApiSiteImageIdRoute = ApiSiteImageIdRouteImport.update({
   path: '/api/site-image/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStripeEventsRoute = ApiStripeEventsRouteImport.update({
+  id: '/api/stripe/events',
+  path: '/api/stripe/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EventsEventIdIndexRoute = EventsEventIdIndexRouteImport.update({
   id: '/events/$eventId/',
   path: '/events/$eventId/',
@@ -283,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/api/stripe/events': typeof ApiStripeEventsRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
@@ -324,6 +331,7 @@ export interface FileRoutesByTo {
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/api/stripe/events': typeof ApiStripeEventsRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
@@ -367,6 +375,7 @@ export interface FileRoutesById {
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/api/stripe/events': typeof ApiStripeEventsRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
@@ -411,6 +420,7 @@ export interface FileRouteTypes {
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/api/stripe/events'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
@@ -452,6 +462,7 @@ export interface FileRouteTypes {
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/api/stripe/events'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
@@ -494,6 +505,7 @@ export interface FileRouteTypes {
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/api/stripe/events'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
@@ -537,6 +549,7 @@ export interface RootRouteChildren {
   ApiMailDrainRoute: typeof ApiMailDrainRoute
   ApiMailEventsRoute: typeof ApiMailEventsRoute
   ApiSiteImageIdRoute: typeof ApiSiteImageIdRoute
+  ApiStripeEventsRoute: typeof ApiStripeEventsRoute
   EventsEventIdCheckInRoute: typeof EventsEventIdCheckInRoute
   EventsEventIdInvitesRoute: typeof EventsEventIdInvitesRoute
   EventsEventIdRegistrationRoute: typeof EventsEventIdRegistrationRoute
@@ -750,6 +763,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSiteImageIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/stripe/events': {
+      id: '/api/stripe/events'
+      path: '/api/stripe/events'
+      fullPath: '/api/stripe/events'
+      preLoaderRoute: typeof ApiStripeEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/events/$eventId/': {
       id: '/events/$eventId/'
       path: '/events/$eventId'
@@ -878,6 +898,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMailDrainRoute: ApiMailDrainRoute,
   ApiMailEventsRoute: ApiMailEventsRoute,
   ApiSiteImageIdRoute: ApiSiteImageIdRoute,
+  ApiStripeEventsRoute: ApiStripeEventsRoute,
   EventsEventIdCheckInRoute: EventsEventIdCheckInRoute,
   EventsEventIdInvitesRoute: EventsEventIdInvitesRoute,
   EventsEventIdRegistrationRoute: EventsEventIdRegistrationRoute,

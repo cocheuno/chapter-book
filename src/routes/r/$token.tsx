@@ -49,7 +49,8 @@ function ManageRegistration() {
   const refunded = page.status === "refunded" || page.status === "partly_refunded";
   const pending = page.status === "pending";
   const showThanks = paid === 1 && pending && !page.holdLapsed && Boolean(page.payUrl);
-  const heading = showThanks
+  const thanked = showThanks || (paid === 1 && page.status === "paid");
+  const heading = thanked
     ? "Thank you for your payment."
     : cancelled
       ? "This registration was cancelled."
@@ -72,7 +73,7 @@ function ManageRegistration() {
             <div role="status" className="rounded-xl border border-line bg-surface p-4">
               <p className="font-medium">Thank you. If you completed payment, Stripe has it.</p>
               <p>
-                The chapter records payments by hand. This page will say Paid once your payment is recorded. You don't need to pay again.
+                This page will say Paid once your payment is recorded, and we will email you a receipt. You don't need to pay again.
               </p>
             </div>
             <a

@@ -81,46 +81,73 @@ describe("confirmationText", () => {
 });
 
 describe("paymentReceivedText", () => {
-  it("says the payment was received and leaves out the manage link", () => {
-    const text = paymentReceivedText({
-      purchaserName: shared.purchaserName,
-      amountCents: 2500,
-      eventTitle: shared.eventTitle,
-      code: shared.code,
-      names: ["Alex Example"],
-      whenLabel: shared.whenLabel,
-      location: shared.location,
-      contactLine: shared.contactLine,
-    });
+  const paid = {
+    purchaserName: shared.purchaserName,
+    amountCents: 2500,
+    method: "stripe" as const,
+    checkNumber: null,
+    paymentId: "pi_0000000000example",
+    paidOn: "Monday, March 1, 2027",
+    chapterName: "Example Chapter",
+    eventTitle: shared.eventTitle,
+    code: shared.code,
+    attendees: [{ name: "Alex Example", tickets: ["General"] }],
+    whenLabel: shared.whenLabel,
+    location: shared.location,
+    contactLine: shared.contactLine,
+    pageUrl: shared.pageUrl,
+    conference: ["ABOUT THE EVENT", "", "Spring Gathering"],
+  };
+
+  it("thanks, gives the receipt, and repeats the registration and the event", () => {
     assert.equal(
-      text,
+      paymentReceivedText(paid),
       [
         "Hello Alex Example,",
         "",
-        "We received your payment of $25.00 for Spring Gathering. You're registered.",
+        "Thank you for registering for Spring Gathering. We received your payment of $25.00, and you're registered. We look forward to seeing you.",
+        "",
+        "PAYMENT RECEIPT",
+        "",
+        "Received from: Alex Example",
+        "Amount paid: $25.00",
+        "Date: Monday, March 1, 2027",
+        "Paid by: Card, through Stripe",
+        "Payment ID: pi_0000000000example",
+        "For: Spring Gathering, registration R27-TEST",
+        "Received by: Example Chapter",
+        "",
+        "YOUR REGISTRATION",
+        "",
         "Code: R27-TEST",
+        "Alex Example: General",
+        "Your registration page: https://example.org/r/token",
         "",
-        "Attendees:",
-        "Alex Example",
+        "ABOUT THE EVENT",
         "",
-        "Friday, April 16, 2027",
-        "Madison",
+        "Spring Gathering",
         "",
-        "Your registration page is the link in your first message.",
-        "",
-        "office@example.org",
+        "Questions: office@example.org",
       ].join("\n"),
     );
-    assert.equal(text.includes("https://example.org/r/token"), false);
-    assert.equal(paymentReceivedSubject(shared.eventTitle), "Payment received: Spring Gathering");
+    assert.equal(paymentReceivedSubject(shared.eventTitle), "You're registered, and your receipt: Spring Gathering");
   });
 
-  it("carries the registration page when the stored confirmation has it", () => {
-    const pageUrl = pageUrlFromConfirmation(confirmationText({ ...shared, status: "pending" }));
-    assert.equal(pageUrl, shared.pageUrl);
-    const text = paymentReceivedText({ ...shared, amountCents: 2500, pageUrl });
-    assert.equal(text.includes("Your registration page: https://example.org/r/token"), true);
-    assert.equal(text.includes("first message"), false);
+  it("keeps when and where if the public page could not be read", () => {
+    const text = paymentReceivedText({ ...paid, conference: [], pageUrl: null, paymentId: null });
+    assert.equal(text.includes("Friday, April 16, 2027\nMadison"), true);
+    assert.equal(text.includes("Your registration page is the link in your first message."), true);
+    assert.equal(text.includes("Payment ID"), false);
+  });
+
+  it("names a check and cash", () => {
+    const check = paymentReceivedText({ ...paid, method: "check", checkNumber: "1042", paymentId: null });
+    assert.equal(check.includes("Paid by: Check, number 1042"), true);
+    assert.equal(paymentReceivedText({ ...paid, method: "cash", paymentId: null }).includes("Paid by: Cash"), true);
+  });
+
+  it("finds the registration page in a stored confirmation", () => {
+    assert.equal(pageUrlFromConfirmation(confirmationText({ ...shared, status: "pending" })), shared.pageUrl);
     assert.equal(pageUrlFromConfirmation(confirmationText({ ...shared, status: "free", pageUrl: "/r/token" })), null);
     assert.equal(pageUrlFromConfirmation("[removed in preview copy]"), null);
     assert.equal(pageUrlFromConfirmation(null), null);
