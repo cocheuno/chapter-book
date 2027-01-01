@@ -295,8 +295,8 @@ function MyTicket({ guide, me }: { guide: AppGuide; me: AppMe }) {
           </>
         ) : (
           <p role="status">
-            Your registration is awaiting payment. Your check-in code will appear here once the payment is recorded. Your
-            registration page shows how to pay.
+            Your registration is awaiting payment. Your check-in code will appear here once we receive your payment.
+            Your registration page shows how to pay.
           </p>
         )}
         <div className="border-t border-line pt-4">
@@ -357,7 +357,7 @@ function People({
         <p className="text-ink-soft">
           {me.access.ticket === "valid"
             ? "The people list is for adult attendees."
-            : "The people list opens once your payment is recorded."}
+            : "The people list opens once we receive your payment."}
         </p>
       </>
     );
