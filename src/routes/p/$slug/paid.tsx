@@ -20,7 +20,7 @@ function PaidReturn() {
       <div className="mx-auto max-w-3xl space-y-6">
         <h1 className="font-display text-4xl">Thank you for your payment.</h1>
         <p>
-          Stripe emails you a receipt. The chapter records payments by hand, so your registration page will say Paid once your payment is recorded. You don't need to pay again.
+          We will email you a receipt, with your registration and the event details, once your payment is recorded. You don't need to pay again.
         </p>
         <p>To see your registration, open the link you saved when you registered.</p>
         <a href={`/p/${encodeURIComponent(slug)}`} className="text-bronze underline-offset-2 hover:underline">

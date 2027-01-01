@@ -1,6 +1,6 @@
 # Payments runbook
 
-For the treasurer. The book collects the form. Stripe collects the card, through the ticket's Payment Link. There is no webhook. The book does not know a payment happened until someone records it here.
+For the treasurer. The book collects the form. Stripe collects the card, through the ticket's Payment Link. Stripe then tells the book, which marks the registration paid and emails the receipt. This works once "Connecting Stripe" below is done. Until then, someone records each payment here.
 
 Read with `docs/PAYMENTS.md` (Current model) and `docs/HOSTING.md`.
 
@@ -12,9 +12,27 @@ Prove the path once, with a chapter card: buy one ticket, find the payment in St
 
 In Stripe, edit each paid ticket's Payment Link: under After payment, choose Don't show confirmation page and enter the return address shown on the event's Registration setup page (<your site>/p/<event page>/paid). After paying, the buyer comes back to their registration page, which thanks them and says the payment will be recorded. Editing the link keeps its address, so the ticket in the book does not change.
 
+## Connecting Stripe (once)
+
+1. In Stripe, in live mode, open Workbench, then Webhooks, and create an event destination for your own account.
+2. Choose the **Snapshot** payload. The short form ("Thin") does not say what was paid, and the book refuses it.
+3. Select two events: `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
+4. Choose Webhook endpoint, and enter `<your site>/api/stripe/events`.
+5. Reveal the signing secret (`whsec_...`). In Vercel, save it as `STRIPE_WEBHOOK_SECRET` for Production only, and redeploy Production.
+
+Payments made before this stay as they are. Record those by hand.
+
+The book's email is the receipt. To avoid a second one, turn off Stripe's own receipt for successful payments (Settings, Customer emails).
+
 ## Every day while registration is open
 
-In Stripe, open Payments. For each new payment, find the registration code. The Payment Link carries it as `client_reference_id`.
+Look at the home page for a task that starts "Check a Stripe payment". The book makes one, and changes nothing else, when a payment does not fit its registration: no registration code, a different amount, or a registration that was already paid, cancelled, refunded or free. The task gives the code and the payment ID. Find the payment in Stripe, then either record it as below or refund it in Stripe.
+
+If Stripe shows a failed delivery under Webhooks, open it, read the reason, and press Resend after fixing it. Stripe also tries again by itself for three days.
+
+## Recording a card payment by hand
+
+In Stripe, find the payment and its registration code. The Payment Link carries it as `client_reference_id`.
 
 In the book, open the event's Registrations and find that code. Press Mark paid. Enter the amount and the payment ID (`pi_...`). Add a note if it helps.
 
@@ -34,7 +52,7 @@ One check may pay more than one registration. Enter that check number on each on
 
 A paid registration holds its seats for the event's hold (72 hours unless the page says otherwise). Holds are released only when an editor presses "Release lapsed holds". The public form never releases them. Releasing frees the seats.
 
-Open the expired registration and press "Mark paid (hold expired)". Enter the amount and the Stripe payment id. The person is put back even if the event is full. Read the red note and press "Reviewed" when it has been handled. Refund in Stripe only if the chapter cannot seat them.
+A card payment that Stripe reports late is recorded by itself, with the same red note. For any other, open the expired registration and press "Mark paid (hold expired)". Enter the amount and the Stripe payment id. The person is put back even if the event is full. Read the red note and press "Reviewed" when it has been handled. Refund in Stripe only if the chapter cannot seat them.
 
 ## A task says a web registration was linked
 
