@@ -388,7 +388,7 @@ function RegistrationsInner() {
             onClick={() => {
               if (
                 !window.confirm(
-                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links, people-list entries, comments and photos? The attendee app is turned off for good. Names, tickets, payments, housing nights, and signed consent names and dates stay.",
+                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links, people-list entries, comments, photos and private messages? The attendee app is turned off for good. Names, tickets, payments, housing nights, and signed consent names and dates stay.",
                 )
               ) {
                 return;
@@ -958,7 +958,7 @@ function RegistrationCard({
                       person's email, badge name, affiliation, dietary and accessibility needs, emergency contact and
                       other answers are removed from this ticket, so ask the new person for theirs. The earlier
                       attendee app link stops opening, and what was written and shared in the app is deleted,
-                      comments and photos included.
+                      comments, photos and private messages included.
                     </p>
                   </div>
                 ) : null}
@@ -1112,7 +1112,7 @@ function RegistrationCard({
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
-                  if (!window.confirm("Make a new app link for this attendee? Links they already have will stop working.")) {
+                  if (!window.confirm("Make a new app link for this attendee? Links they already have will stop working. If they use messages, they turn them on again and start with an empty list.")) {
                     return;
                   }
                   void replaceAppLink({ data: { eventId, attendeeId: attendee.id } })

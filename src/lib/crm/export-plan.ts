@@ -95,6 +95,10 @@ export const EXCLUDED_TABLES: readonly string[] = [
   "attendee_app_links",
   "attendee_comment_photos",
   "attendee_comment_reports",
+  "attendee_inboxes",
+  "attendee_message_blocks",
+  "attendee_message_reports",
+  "attendee_messages",
   "site_images",
 ];
 
@@ -148,7 +152,7 @@ export function readmeText(input: {
     ...fileLines,
     "",
     "Not included",
-    "Sign-in accounts and passwords, invite and reset links, attendees' private manage links, the outgoing mail queue, uploaded pictures, and guardian consents.",
+    "Sign-in accounts and passwords, invite and reset links, attendees' private manage links, attendees' private messages, the outgoing mail queue, uploaded pictures, and guardian consents.",
     "",
     "Cells starting with = + - @ get a leading ' so spreadsheets don't run them.",
     "",

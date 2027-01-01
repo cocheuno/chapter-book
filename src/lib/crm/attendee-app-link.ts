@@ -3,12 +3,21 @@
 import { z } from "zod";
 import { getSql, type Sql } from "@/lib/db";
 import { holdLapsed } from "@/lib/payments/registration-rules";
-import { appAccess, type AppAccess } from "./attendee-app-rules";
-import { hashInviteToken } from "./operator-rules";
+import { APP_LINKS_KEPT, appAccess, type AppAccess } from "./attendee-app-rules";
+import { nid } from "./ids";
+import { hashInviteToken, newInviteToken } from "./operator-rules";
 
 export const tokenField = z.string().trim().min(16).max(200);
 
 export const NO_LINK = "This link does not open an app. Ask the chapter for a new one.";
+
+const APP_IS_PRIVATE =
+  "This person has made their app private. If they lost their link, they can ask the chapter for a new one.";
+
+/** What the app calls an attendee. It never hands out attendee ids: a check-in code is made from one. */
+export function personKey(attendeeId: string): string {
+  return hashInviteToken(attendeeId).slice(0, 16);
+}
 
 export async function firstChapterId(sql: Sql): Promise<string | null> {
   const rows = await sql<{ id: string }>`select id from chapters order by created_at limit 1`;
@@ -22,6 +31,7 @@ export type AppSettings = {
   parking: string | null;
   map_url: string | null;
   comments_on: boolean;
+  messages_on: boolean;
 };
 
 export type Holder = AppSettings & {
@@ -48,7 +58,7 @@ async function holderOf(sql: Sql, chapterId: string, token: string): Promise<Hol
            a.cancelled_at is not null as cancelled,
            r.code, r.status, rp.hold_hours,
            to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at,
-           ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url, ap.comments_on
+           ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url, ap.comments_on, ap.messages_on
     from attendee_app_links l
     join registration_attendees a on a.id = l.attendee_id and a.chapter_id = l.chapter_id
     join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
@@ -89,6 +99,43 @@ export async function holdLink(tx: Sql, chapterId: string, attendeeId: string, t
     where chapter_id = ${chapterId} and attendee_id = ${attendeeId} and token_hash = ${hashInviteToken(token)}
   `;
   if (!links[0]) throw new Error(NO_LINK);
+}
+
+/** A new link. `replace` ends the attendee's other links; otherwise only the oldest past the limit end. */
+export async function issueAppLink(tx: Sql, chapterId: string, attendeeId: string, replace: boolean): Promise<string> {
+  const token = newInviteToken();
+  const keep = replace ? 0 : APP_LINKS_KEPT - 1;
+  const held = await tx<{ forgotten: boolean }>`
+    select given_name = 'Removed' and family_name = 'person' as forgotten
+    from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId}
+    for update
+  `;
+  // Forget leaves this name on the registration. Nobody is there to hold a link.
+  if (!held[0] || held[0].forgotten) throw new Error("This person was removed, so there is no app link for them.");
+  if (replace) {
+    // Messages from before stay closed to whoever gets the new link, until messages are turned on again.
+    await tx`update attendee_inboxes set opened_at = null where attendee_id = ${attendeeId} and chapter_id = ${chapterId}`;
+  } else {
+    const own = await tx<{ attendee_id: string }>`
+      select attendee_id from attendee_inboxes where attendee_id = ${attendeeId} and opened_at is not null
+    `;
+    if (own[0]) throw new Error(APP_IS_PRIVATE);
+  }
+  await tx`
+    delete from attendee_app_links
+    where attendee_id = ${attendeeId} and chapter_id = ${chapterId}
+      and id not in (
+        select id from attendee_app_links
+        where attendee_id = ${attendeeId} and chapter_id = ${chapterId}
+        order by created_at desc, id
+        limit ${keep}
+      )
+  `;
+  await tx`
+    insert into attendee_app_links (id, chapter_id, attendee_id, token_hash)
+    values (${nid()}, ${chapterId}, ${attendeeId}, ${hashInviteToken(token)})
+  `;
+  return `/a/${token}`;
 }
 
 export async function requireEvent(sql: Sql, chapterId: string, eventId: string) {

@@ -10,10 +10,19 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, withTransaction, type Sql } from "@/lib/db";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
-import { NO_LINK, firstChapterId, holdLink, openLink, requireEvent, tokenField, type AppSettings } from "./attendee-app-link";
+import {
+  NO_LINK,
+  firstChapterId,
+  holdLink,
+  issueAppLink,
+  openLink,
+  personKey,
+  requireEvent,
+  tokenField,
+  type AppSettings,
+} from "./attendee-app-link";
 import {
   ABOUT_MAX,
-  APP_LINKS_KEPT,
   ASK_MAX,
   appDays,
   cleanProfile,
@@ -26,9 +35,8 @@ import {
 import { recordAudit } from "./audit";
 import { lineupFromSpeakers, type ConferenceItem } from "./conference-page";
 import { CHAPTER_TIME_ZONE, todayIn } from "./dates";
-import { nid } from "./ids";
 import { assertAdmin, assertEditor, loadMember } from "./member";
-import { hashInviteToken, newInviteToken } from "./operator-rules";
+import { hashInviteToken } from "./operator-rules";
 import { publicOrigin } from "./page-head";
 import { readPublicPage } from "./site";
 import { qrPath } from "./ticket-qr";
@@ -78,6 +86,7 @@ async function readGuide(sql: Sql, chapterId: string, settings: AppSettings) {
     parking: settings.parking,
     mapHref: mapHref(settings.map_url, page.location),
     commentsOn: settings.comments_on,
+    messagesOn: settings.messages_on,
   };
 }
 
@@ -92,7 +101,7 @@ export const getPublicApp = createServerFn({ method: "GET" })
     const chapterId = await firstChapterId(sql);
     if (!chapterId) return null;
     const rows = await sql<AppSettings>`
-      select ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url, ap.comments_on
+      select ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url, ap.comments_on, ap.messages_on
       from attendee_apps ap
       join events e on e.id = ap.event_id and e.chapter_id = ap.chapter_id
       join site_items i on i.id = e.public_item_id and i.chapter_id = ap.chapter_id
@@ -125,6 +134,10 @@ export const getAttendeeApp = createServerFn({ method: "GET" })
       where ai.attendee_id = ${holder.attendee_id}
       order by t.sort_order, t.name
     `;
+    const inbox = await sql<{ attendee_id: string }>`
+      select attendee_id from attendee_inboxes
+      where attendee_id = ${holder.attendee_id} and chapter_id = ${chapterId} and opened_at is not null
+    `;
     const profiles = await sql<{ listed: boolean; about: string | null; ask_about: string | null; show_email: boolean }>`
       select listed, about, ask_about, show_email
       from attendee_profiles
@@ -151,6 +164,8 @@ export const getAttendeeApp = createServerFn({ method: "GET" })
             ? qrPath(ticketUrl(originNow(), holder.event_id, holder.attendee_id))
             : null,
         profile,
+        /** Turned messages on, so this link is theirs alone. */
+        messages: guide.messagesOn && holder.access.people && inbox.length > 0,
       },
     };
   });
@@ -172,9 +187,11 @@ export const listAppPeople = createServerFn({ method: "POST" })
       about: string | null;
       ask_about: string | null;
       email: string | null;
+      messages: boolean;
     }>`
       select a.id, a.given_name, a.family_name, p.about, p.ask_about,
-             case when p.show_email then a.email end as email
+             case when p.show_email then a.email end as email,
+             exists (select 1 from attendee_inboxes b where b.attendee_id = a.id and b.opened_at is not null) as messages
       from attendee_profiles p
       join registration_attendees a on a.id = p.attendee_id and a.chapter_id = p.chapter_id
       join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
@@ -184,12 +201,13 @@ export const listAppPeople = createServerFn({ method: "POST" })
     `;
     return rows.map((row) => ({
       // The list does not hand out attendee ids: a check-in code is made from one.
-      id: hashInviteToken(row.id).slice(0, 16),
+      id: personKey(row.id),
       name: `${row.given_name} ${row.family_name}`.trim(),
       about: row.about ?? "",
       askAbout: row.ask_about ?? "",
       email: row.email,
       me: row.id === holder.attendee_id,
+      messages: holder.messages_on && row.messages && row.id !== holder.attendee_id,
     }));
   });
 
@@ -228,34 +246,6 @@ export const saveAppProfile = createServerFn({ method: "POST" })
     return profile;
   });
 
-/** A new link. `replace` ends the attendee's other links; otherwise only the oldest past the limit end. */
-async function issueAppLink(tx: Sql, chapterId: string, attendeeId: string, replace: boolean): Promise<string> {
-  const token = newInviteToken();
-  const keep = replace ? 0 : APP_LINKS_KEPT - 1;
-  const held = await tx<{ forgotten: boolean }>`
-    select given_name = 'Removed' and family_name = 'person' as forgotten
-    from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId}
-    for update
-  `;
-  // Forget leaves this name on the registration. Nobody is there to hold a link.
-  if (!held[0] || held[0].forgotten) throw new Error("This person was removed, so there is no app link for them.");
-  await tx`
-    delete from attendee_app_links
-    where attendee_id = ${attendeeId} and chapter_id = ${chapterId}
-      and id not in (
-        select id from attendee_app_links
-        where attendee_id = ${attendeeId} and chapter_id = ${chapterId}
-        order by created_at desc, id
-        limit ${keep}
-      )
-  `;
-  await tx`
-    insert into attendee_app_links (id, chapter_id, attendee_id, token_hash)
-    values (${nid()}, ${chapterId}, ${attendeeId}, ${hashInviteToken(token)})
-  `;
-  return `/a/${token}`;
-}
-
 /** From the registration page. The registration's own link is the proof; no operator sign-in. */
 export const makeAppLink = createServerFn({ method: "POST" })
   .validator(z.object({ token: z.string().min(1).max(200), attendeeId: z.string().min(1).max(64) }).parse)
@@ -290,8 +280,9 @@ export const getAppDesk = createServerFn({ method: "GET" })
       parking: string | null;
       map_url: string | null;
       comments_on: boolean;
+      messages_on: boolean;
     }>`
-      select enabled, directions, parking, map_url, comments_on from attendee_apps
+      select enabled, directions, parking, map_url, comments_on, messages_on from attendee_apps
       where event_id = ${eventId} and chapter_id = ${m.chapterId}
     `;
     const counts = await sql<{ opened: number; listed: number }>`
@@ -310,6 +301,7 @@ export const getAppDesk = createServerFn({ method: "GET" })
       publicPath: event.slug && event.published ? `/p/${event.slug}/app` : null,
       enabled: rows[0]?.enabled ?? false,
       commentsOn: rows[0]?.comments_on ?? false,
+      messagesOn: rows[0]?.messages_on ?? false,
       directions: rows[0]?.directions ?? "",
       parking: rows[0]?.parking ?? "",
       mapUrl: rows[0]?.map_url ?? "",

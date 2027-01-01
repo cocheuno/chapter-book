@@ -49,7 +49,16 @@ export function cleanProfile(input: AppProfile, hasEmail: boolean): AppProfile {
   };
 }
 
-export type AppPerson = { id: string; name: string; about: string; askAbout: string; email: string | null; me: boolean };
+export type AppPerson = {
+  id: string;
+  name: string;
+  about: string;
+  askAbout: string;
+  email: string | null;
+  me: boolean;
+  /** Has turned messages on. */
+  messages: boolean;
+};
 
 function fold(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
