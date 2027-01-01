@@ -1873,11 +1873,12 @@ export const listInvites = createServerFn({ method: "GET" })
     // Separate select. Another event join here would fail the chapter-scope count.
     const throughRegistration = await sql<{
       id: string;
+      attendee_id: string;
       status: string;
       created_at: string;
       hold_hours: number | string | null;
     }>`
-      select p.id, r.status,
+      select p.id, a.id as attendee_id, r.status,
         to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at,
         rp.hold_hours
       from participations p
@@ -1888,6 +1889,7 @@ export const listInvites = createServerFn({ method: "GET" })
       where p.event_id = ${eventId} and p.chapter_id = ${m.chapterId} and p.party_type = 'person'
     `;
     const now = new Date();
+    const attendeeIds = new Map(throughRegistration.map((row) => [row.id, row.attendee_id]));
     const hidden = new Set<string>();
     const payment = new Map<string, "Paid" | "Awaiting payment" | "Free">();
     for (const row of throughRegistration) {
@@ -1910,6 +1912,7 @@ export const listInvites = createServerFn({ method: "GET" })
           person_dietary: seesContactDetails(m.role) ? p.person_dietary : null,
           consentMissing: seesContactDetails(m.role) ? missingConsentIds.has(p.id) : false,
           registrationPayment: payment.get(p.id) ?? null,
+          attendeeId: attendeeIds.get(p.id) ?? null,
         })),
       partners,
     };

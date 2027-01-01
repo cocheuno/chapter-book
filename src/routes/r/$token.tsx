@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PublicCopy } from "@/components/public-copy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
+import { makeAppLink } from "@/lib/crm/attendee-app";
 import { mintConsentLink } from "@/lib/crm/consent";
 import { publicErrorText } from "@/lib/crm/public-error";
 import { getManagePage } from "@/lib/crm/registration-public";
@@ -37,6 +38,7 @@ function ManageRegistration() {
   const { token } = Route.useParams();
   const { paid } = Route.useSearch();
   const [links, setLinks] = useState<Record<string, string>>({});
+  const [appLinks, setAppLinks] = useState<Record<string, string>>({});
   const [linkError, setLinkError] = useState<string | null>(null);
   if (!page) {
     return (
@@ -105,7 +107,7 @@ function ManageRegistration() {
         </div>
         <ul className="space-y-2">
           {page.attendees.map((person) => (
-            <li key={person.id} className="space-y-2">
+            <li key={person.id} className={page.appLinks ? "space-y-2 pb-4" : "space-y-2"}>
               <p>{person.name}</p>
               {person.tickets.length ? <p className="text-sm text-ink-soft">{person.tickets.join(", ")}</p> : null}
               {person.needsConsent ? (
@@ -133,6 +135,42 @@ function ManageRegistration() {
                       <p className="text-sm text-ink-soft">Copy this link and forward it to the parent. It works once.</p>
                     </div>
                   ) : null}
+                </div>
+              ) : null}
+              {page.appLinks ? (
+                <div className="space-y-2">
+                  {appLinks[person.id] ? (
+                    <div className="space-y-2">
+                      <Input readOnly value={appLinks[person.id]} aria-label={`App link for ${person.name}`} />
+                      <p className="text-sm text-ink-soft">
+                        This link is for {person.name} only. If that is not you, copy it and send it to them.
+                      </p>
+                      <a
+                        href={appLinks[person.id]}
+                        className="inline-flex min-h-11 items-center justify-center rounded-md bg-bronze px-4 text-sm font-medium text-bronze-fg"
+                      >
+                        Open the app
+                      </a>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setLinkError(null);
+                        void makeAppLink({ data: { token, attendeeId: person.id } })
+                          .then((result) => {
+                            const url = `${window.location.origin}${result.path}`;
+                            setAppLinks((current) => ({ ...current, [person.id]: url }));
+                          })
+                          .catch((err) => {
+                            setLinkError(publicErrorText(err, "Could not make an app link."));
+                          });
+                      }}
+                    >
+                      Get the conference app for {person.name}
+                    </Button>
+                  )}
                 </div>
               ) : null}
             </li>

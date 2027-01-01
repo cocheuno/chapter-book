@@ -22,9 +22,9 @@ export function cspHeaderName(
     : "Content-Security-Policy";
 }
 
-/** Registration and consent links must not be stored by a shared cache. */
+/** Registration, consent and attendee app links must not be stored by a shared cache. */
 export function noStorePath(pathname: string): boolean {
-  return pathname.startsWith("/r/") || pathname.startsWith("/c/");
+  return pathname.startsWith("/r/") || pathname.startsWith("/c/") || pathname.startsWith("/a/");
 }
 
 export function securityHeaderEntries(

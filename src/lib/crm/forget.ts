@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getSql, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { removeAppData } from "./attendee-app-data";
 import { recordAudit } from "./audit";
 import { todayIn } from "./dates";
 import { collectMergedPersonIds } from "./forget-chain";
@@ -130,6 +131,7 @@ export const forgetPerson = createServerFn({ method: "POST" })
             )
         `;
       }
+      await removeAppData(tx, chapterId, { personId });
       await tx`
         update registration_attendees
         set given_name = 'Removed',

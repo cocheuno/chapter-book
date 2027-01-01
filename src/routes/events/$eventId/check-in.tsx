@@ -8,7 +8,12 @@ import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-export const Route = createFileRoute("/events/$eventId/check-in")({ component: CheckInPage });
+export const Route = createFileRoute("/events/$eventId/check-in")({
+  // A scanned ticket opens this page at one attendee.
+  validateSearch: (search: Record<string, unknown>): { ticket?: string } =>
+    typeof search.ticket === "string" && search.ticket ? { ticket: search.ticket.slice(0, 64) } : {},
+  component: CheckInPage,
+});
 
 function CheckInPage() {
   return (
@@ -20,6 +25,8 @@ function CheckInPage() {
 
 function CheckInInner() {
   const { eventId } = Route.useParams();
+  const { ticket } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const eventsHref = useListHref("events", "/events");
   const [data, setData] = useState<Awaited<ReturnType<typeof listInvites>> | null>(null);
   const [q, setQ] = useState("");
@@ -36,11 +43,12 @@ function CheckInInner() {
     rememberVisit({ kind: "event", id: eventId, label: eventTitle, href: `/events/${eventId}` });
   }, [eventTitle, eventId]);
   const people = useMemo(() => {
-    const list = data?.people ?? [];
+    const all = data?.people ?? [];
+    const list = ticket ? all.filter((p) => p.attendeeId === ticket) : all;
     const qq = q.trim().toLowerCase();
     if (!qq) return list;
     return list.filter((p) => (p.display_name ?? "").toLowerCase().includes(qq));
-  }, [data, q]);
+  }, [data, q, ticket]);
   const attended = data?.people.filter((p) => p.guest_status === "attended").reduce((a, p) => a + p.party_size, 0) ?? 0;
 
   return (
@@ -54,7 +62,22 @@ function CheckInInner() {
       />
       <h1 className="font-display text-3xl">Check in</h1>
       <p className="text-lg tabular-nums text-bronze">{attended} attended</p>
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" autoFocus />
+      {ticket ? (
+        <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
+          <p className="font-medium">
+            {!data
+              ? "Looking up this ticket…"
+              : data.people.some((p) => p.attendeeId === ticket)
+                ? "Scanned ticket"
+                : "This ticket is not on the check-in list. It may have been cancelled, or not paid in time."}
+          </p>
+          <Button variant="secondary" onClick={() => void navigate({ search: {} })}>
+            Show everyone
+          </Button>
+        </div>
+      ) : (
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" autoFocus />
+      )}
       <Button variant="secondary" className="w-full" onClick={() => setShowWalk((v) => !v)}>
         Walk-up
       </Button>

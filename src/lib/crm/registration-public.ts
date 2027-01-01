@@ -3,6 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { appLinksOffered } from "./attendee-app-data";
 import { recordAudit } from "./audit";
 import { registrationOpen } from "./book-registration";
 import {
@@ -44,6 +45,7 @@ import {
   type SyncPlan,
 } from "@/lib/payments/person-sync";
 import { seatsLeft, ticketOnSale } from "@/lib/payments/pricing";
+import { isActiveRegistration } from "@/lib/payments/registration-desk";
 import {
   PURCHASER_LIMIT_MESSAGE,
   TOO_MANY_REGISTRATIONS,
@@ -1420,6 +1422,7 @@ export const getManagePage = createServerFn({ method: "GET" })
       payUrl: link ? payUrl(link, row.code, row.purchaser_email) : null,
       created_at: iso(row.created_at) ?? "",
       attendees: [...grouped.values()],
+      appLinks: isActiveRegistration(row.status) && !lapsed && (await appLinksOffered(sql, chapterId, row.event_id)),
       manage_message: row.manage_message,
       contact_line: row.contact_line,
       public_title: row.public_title,

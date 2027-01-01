@@ -12,6 +12,7 @@ function source(name: string): string {
 
 const files = {
   actions: source("actions.ts"),
+  app: source("attendee-app.ts"),
   conference: source("conference-public.ts"),
   desk: source("registration-desk.ts"),
   emails: source("person-emails.ts"),
@@ -27,6 +28,10 @@ const files = {
 
 /** Each of these handlers writes more than once, so the whole sequence is one transaction. */
 const covered: { name: string; file: keyof typeof files }[] = [
+  { name: "makeAppLink", file: "app" },
+  { name: "saveAppDirections", file: "app" },
+  { name: "setAttendeeApp", file: "app" },
+  { name: "replaceAppLink", file: "app" },
   { name: "createPerson", file: "actions" },
   { name: "updatePerson", file: "actions" },
   { name: "createOrganization", file: "actions" },

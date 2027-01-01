@@ -34,17 +34,21 @@ import { Route as SchoolsIndexRouteImport } from './routes/schools/index'
 import { Route as SchoolsSchoolIdRouteImport } from './routes/schools/$schoolId'
 import { Route as SiteIndexRouteImport } from './routes/site/index'
 import { Route as WebsiteIndexRouteImport } from './routes/website/index'
+import { Route as ATokenIndexRouteImport } from './routes/a/$token/index'
+import { Route as ATokenManifestDotwebmanifestRouteImport } from './routes/a/$token/manifest[.]webmanifest'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMailDrainRouteImport } from './routes/api/mail/drain'
 import { Route as ApiMailEventsRouteImport } from './routes/api/mail/events'
 import { Route as ApiSiteImageIdRouteImport } from './routes/api/site-image/$id'
 import { Route as EventsEventIdIndexRouteImport } from './routes/events/$eventId/index'
+import { Route as EventsEventIdAppRouteImport } from './routes/events/$eventId/app'
 import { Route as EventsEventIdCheckInRouteImport } from './routes/events/$eventId/check-in'
 import { Route as EventsEventIdInvitesRouteImport } from './routes/events/$eventId/invites'
 import { Route as EventsEventIdRegistrationRouteImport } from './routes/events/$eventId/registration'
 import { Route as EventsEventIdRegistrationsRouteImport } from './routes/events/$eventId/registrations'
 import { Route as EventsEventIdReportRouteImport } from './routes/events/$eventId/report'
 import { Route as PSlugIndexRouteImport } from './routes/p/$slug/index'
+import { Route as PSlugAppRouteImport } from './routes/p/$slug/app'
 import { Route as PSlugCalendarDoticsRouteImport } from './routes/p/$slug/calendar[.]ics'
 import { Route as PSlugPaidRouteImport } from './routes/p/$slug/paid'
 import { Route as PSlugRegisterRouteImport } from './routes/p/$slug/register'
@@ -175,6 +179,17 @@ const WebsiteIndexRoute = WebsiteIndexRouteImport.update({
   path: '/website/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ATokenIndexRoute = ATokenIndexRouteImport.update({
+  id: '/a/$token/',
+  path: '/a/$token/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ATokenManifestDotwebmanifestRoute =
+  ATokenManifestDotwebmanifestRouteImport.update({
+    id: '/a/$token/manifest.webmanifest',
+    path: '/a/$token/manifest.webmanifest',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -198,6 +213,11 @@ const ApiSiteImageIdRoute = ApiSiteImageIdRouteImport.update({
 const EventsEventIdIndexRoute = EventsEventIdIndexRouteImport.update({
   id: '/events/$eventId/',
   path: '/events/$eventId/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsEventIdAppRoute = EventsEventIdAppRouteImport.update({
+  id: '/events/$eventId/app',
+  path: '/events/$eventId/app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EventsEventIdCheckInRoute = EventsEventIdCheckInRouteImport.update({
@@ -230,6 +250,11 @@ const EventsEventIdReportRoute = EventsEventIdReportRouteImport.update({
 const PSlugIndexRoute = PSlugIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => PSlugRoute,
+} as any)
+const PSlugAppRoute = PSlugAppRouteImport.update({
+  id: '/app',
+  path: '/app',
   getParentRoute: () => PSlugRoute,
 } as any)
 const PSlugCalendarDoticsRoute = PSlugCalendarDoticsRouteImport.update({
@@ -279,18 +304,22 @@ export interface FileRoutesByFullPath {
   '/schools/': typeof SchoolsIndexRoute
   '/site/': typeof SiteIndexRoute
   '/website/': typeof WebsiteIndexRoute
+  '/a/$token/manifest.webmanifest': typeof ATokenManifestDotwebmanifestRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/events/$eventId/app': typeof EventsEventIdAppRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
+  '/p/$slug/app': typeof PSlugAppRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
   '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
+  '/a/$token/': typeof ATokenIndexRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
@@ -320,18 +349,22 @@ export interface FileRoutesByTo {
   '/schools': typeof SchoolsIndexRoute
   '/site': typeof SiteIndexRoute
   '/website': typeof WebsiteIndexRoute
+  '/a/$token/manifest.webmanifest': typeof ATokenManifestDotwebmanifestRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/events/$eventId/app': typeof EventsEventIdAppRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
+  '/p/$slug/app': typeof PSlugAppRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
   '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
+  '/a/$token': typeof ATokenIndexRoute
   '/events/$eventId': typeof EventsEventIdIndexRoute
   '/p/$slug': typeof PSlugIndexRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
@@ -363,18 +396,22 @@ export interface FileRoutesById {
   '/schools/': typeof SchoolsIndexRoute
   '/site/': typeof SiteIndexRoute
   '/website/': typeof WebsiteIndexRoute
+  '/a/$token/manifest.webmanifest': typeof ATokenManifestDotwebmanifestRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mail/drain': typeof ApiMailDrainRoute
   '/api/mail/events': typeof ApiMailEventsRoute
   '/api/site-image/$id': typeof ApiSiteImageIdRoute
+  '/events/$eventId/app': typeof EventsEventIdAppRoute
   '/events/$eventId/check-in': typeof EventsEventIdCheckInRoute
   '/events/$eventId/invites': typeof EventsEventIdInvitesRoute
   '/events/$eventId/registration': typeof EventsEventIdRegistrationRoute
   '/events/$eventId/registrations': typeof EventsEventIdRegistrationsRoute
   '/events/$eventId/report': typeof EventsEventIdReportRoute
+  '/p/$slug/app': typeof PSlugAppRoute
   '/p/$slug/calendar.ics': typeof PSlugCalendarDoticsRoute
   '/p/$slug/paid': typeof PSlugPaidRoute
   '/p/$slug/register': typeof PSlugRegisterRoute
+  '/a/$token/': typeof ATokenIndexRoute
   '/events/$eventId/': typeof EventsEventIdIndexRoute
   '/p/$slug/': typeof PSlugIndexRoute
   '/p/$slug/speakers/$speaker': typeof PSlugSpeakersSpeakerRoute
@@ -407,18 +444,22 @@ export interface FileRouteTypes {
     | '/schools/'
     | '/site/'
     | '/website/'
+    | '/a/$token/manifest.webmanifest'
     | '/api/auth/$'
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/events/$eventId/app'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
+    | '/p/$slug/app'
     | '/p/$slug/calendar.ics'
     | '/p/$slug/paid'
     | '/p/$slug/register'
+    | '/a/$token/'
     | '/events/$eventId/'
     | '/p/$slug/'
     | '/p/$slug/speakers/$speaker'
@@ -448,18 +489,22 @@ export interface FileRouteTypes {
     | '/schools'
     | '/site'
     | '/website'
+    | '/a/$token/manifest.webmanifest'
     | '/api/auth/$'
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/events/$eventId/app'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
+    | '/p/$slug/app'
     | '/p/$slug/calendar.ics'
     | '/p/$slug/paid'
     | '/p/$slug/register'
+    | '/a/$token'
     | '/events/$eventId'
     | '/p/$slug'
     | '/p/$slug/speakers/$speaker'
@@ -490,18 +535,22 @@ export interface FileRouteTypes {
     | '/schools/'
     | '/site/'
     | '/website/'
+    | '/a/$token/manifest.webmanifest'
     | '/api/auth/$'
     | '/api/mail/drain'
     | '/api/mail/events'
     | '/api/site-image/$id'
+    | '/events/$eventId/app'
     | '/events/$eventId/check-in'
     | '/events/$eventId/invites'
     | '/events/$eventId/registration'
     | '/events/$eventId/registrations'
     | '/events/$eventId/report'
+    | '/p/$slug/app'
     | '/p/$slug/calendar.ics'
     | '/p/$slug/paid'
     | '/p/$slug/register'
+    | '/a/$token/'
     | '/events/$eventId/'
     | '/p/$slug/'
     | '/p/$slug/speakers/$speaker'
@@ -533,15 +582,18 @@ export interface RootRouteChildren {
   SchoolsIndexRoute: typeof SchoolsIndexRoute
   SiteIndexRoute: typeof SiteIndexRoute
   WebsiteIndexRoute: typeof WebsiteIndexRoute
+  ATokenManifestDotwebmanifestRoute: typeof ATokenManifestDotwebmanifestRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMailDrainRoute: typeof ApiMailDrainRoute
   ApiMailEventsRoute: typeof ApiMailEventsRoute
   ApiSiteImageIdRoute: typeof ApiSiteImageIdRoute
+  EventsEventIdAppRoute: typeof EventsEventIdAppRoute
   EventsEventIdCheckInRoute: typeof EventsEventIdCheckInRoute
   EventsEventIdInvitesRoute: typeof EventsEventIdInvitesRoute
   EventsEventIdRegistrationRoute: typeof EventsEventIdRegistrationRoute
   EventsEventIdRegistrationsRoute: typeof EventsEventIdRegistrationsRoute
   EventsEventIdReportRoute: typeof EventsEventIdReportRoute
+  ATokenIndexRoute: typeof ATokenIndexRoute
   EventsEventIdIndexRoute: typeof EventsEventIdIndexRoute
 }
 
@@ -722,6 +774,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WebsiteIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/a/$token/': {
+      id: '/a/$token/'
+      path: '/a/$token'
+      fullPath: '/a/$token/'
+      preLoaderRoute: typeof ATokenIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/a/$token/manifest.webmanifest': {
+      id: '/a/$token/manifest.webmanifest'
+      path: '/a/$token/manifest.webmanifest'
+      fullPath: '/a/$token/manifest.webmanifest'
+      preLoaderRoute: typeof ATokenManifestDotwebmanifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -755,6 +821,13 @@ declare module '@tanstack/react-router' {
       path: '/events/$eventId'
       fullPath: '/events/$eventId/'
       preLoaderRoute: typeof EventsEventIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events/$eventId/app': {
+      id: '/events/$eventId/app'
+      path: '/events/$eventId/app'
+      fullPath: '/events/$eventId/app'
+      preLoaderRoute: typeof EventsEventIdAppRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/events/$eventId/check-in': {
@@ -799,6 +872,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PSlugIndexRouteImport
       parentRoute: typeof PSlugRoute
     }
+    '/p/$slug/app': {
+      id: '/p/$slug/app'
+      path: '/app'
+      fullPath: '/p/$slug/app'
+      preLoaderRoute: typeof PSlugAppRouteImport
+      parentRoute: typeof PSlugRoute
+    }
     '/p/$slug/calendar.ics': {
       id: '/p/$slug/calendar.ics'
       path: '/calendar.ics'
@@ -831,6 +911,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface PSlugRouteChildren {
+  PSlugAppRoute: typeof PSlugAppRoute
   PSlugCalendarDoticsRoute: typeof PSlugCalendarDoticsRoute
   PSlugPaidRoute: typeof PSlugPaidRoute
   PSlugRegisterRoute: typeof PSlugRegisterRoute
@@ -839,6 +920,7 @@ interface PSlugRouteChildren {
 }
 
 const PSlugRouteChildren: PSlugRouteChildren = {
+  PSlugAppRoute: PSlugAppRoute,
   PSlugCalendarDoticsRoute: PSlugCalendarDoticsRoute,
   PSlugPaidRoute: PSlugPaidRoute,
   PSlugRegisterRoute: PSlugRegisterRoute,
@@ -874,15 +956,18 @@ const rootRouteChildren: RootRouteChildren = {
   SchoolsIndexRoute: SchoolsIndexRoute,
   SiteIndexRoute: SiteIndexRoute,
   WebsiteIndexRoute: WebsiteIndexRoute,
+  ATokenManifestDotwebmanifestRoute: ATokenManifestDotwebmanifestRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMailDrainRoute: ApiMailDrainRoute,
   ApiMailEventsRoute: ApiMailEventsRoute,
   ApiSiteImageIdRoute: ApiSiteImageIdRoute,
+  EventsEventIdAppRoute: EventsEventIdAppRoute,
   EventsEventIdCheckInRoute: EventsEventIdCheckInRoute,
   EventsEventIdInvitesRoute: EventsEventIdInvitesRoute,
   EventsEventIdRegistrationRoute: EventsEventIdRegistrationRoute,
   EventsEventIdRegistrationsRoute: EventsEventIdRegistrationsRoute,
   EventsEventIdReportRoute: EventsEventIdReportRoute,
+  ATokenIndexRoute: ATokenIndexRoute,
   EventsEventIdIndexRoute: EventsEventIdIndexRoute,
 }
 export const routeTree = rootRouteImport

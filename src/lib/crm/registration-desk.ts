@@ -4,6 +4,7 @@ import { getSql, withSavepoint, withTransaction } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { csvRow } from "./csv";
 import { eventWhenText, todayIn } from "./dates";
+import { appLinksOffered, removeAppData } from "./attendee-app-data";
 import { recordAudit } from "./audit";
 import { issueConsentLink, readConsentDetail, recordPaperConsent } from "./consent";
 import { nid } from "./ids";
@@ -602,6 +603,7 @@ export const getRegistrationDesk = createServerFn({ method: "GET" })
         title: event.title,
         slug: event.slug,
         switchOn: Boolean(event.switch_on),
+        appOn: await appLinksOffered(sql, member.chapterId, event.id),
         purgeReady: consentDetailsPurgeOpen(
           eventLastDay(event.starts_at, event.ends_at, event.timezone),
           (() => {
@@ -1827,6 +1829,7 @@ export const purgeConsentDetails = createServerFn({ method: "POST" })
           where id = ${row.id} and chapter_id = ${member.chapterId}
         `;
       }
+      await removeAppData(tx, member.chapterId, { eventId: data.eventId });
       const rsvps = await tx<{ id: string }>`
         update participations
         set dietary_for_this_event = null
