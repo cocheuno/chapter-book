@@ -45,7 +45,29 @@ describe("attendee app privacy", () => {
     assert.equal(text.includes("${token}, "), false);
   });
 
+  it("makes no link after the event's app has been turned off for good", () => {
+    assert.equal(section("export const makeAppLink", "export const getAppDesk").includes("for share of ap"), true);
+    assert.equal(section("export const replaceAppLink", "return { path };").includes("for share"), true);
+    assert.equal(
+      section("export const setAttendeeApp", "export const replaceAppLink").includes("data.enabled && (await appTimeOver("),
+      true,
+    );
+  });
+
+  it("is cleared when a ticket goes to a different person, and kept when a name is corrected", () => {
+    const desk = read("registration-desk.ts");
+    const rename = desk.slice(desk.indexOf("export const renameAttendee"), desk.indexOf("export const markRegistrationPaid"));
+    assert.equal(rename.slice(rename.indexOf("if (data.newHolder) {\n        if (personId)"), rename.indexOf("} else {")).includes("moveTicket(tx, {"), true);
+    assert.equal(rename.includes("removeAppData("), false);
+    const move = read("registration-transfer.ts");
+    assert.equal(move.includes("await removeAppData(tx, chapterId, { attendeeId });"), true);
+    for (const field of ["dietary", "accessibility", "emergency_name", "emergency_phone", "badge_affiliation"]) {
+      assert.equal(move.includes(`${field} = null`), true, field);
+    }
+  });
+
   it("is cleared by Forget and by the after-event purge", () => {
+    assert.equal(read("registration-desk.ts").includes("await turnAppOff(tx, member.chapterId, data.eventId"), true);
     assert.equal(read("forget.ts").includes("await removeAppData(tx, chapterId, { personId });"), true);
     assert.equal(
       read("registration-desk.ts").includes("await removeAppData(tx, member.chapterId, { eventId: data.eventId });"),

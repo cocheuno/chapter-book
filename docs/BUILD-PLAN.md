@@ -1231,6 +1231,16 @@ A person's page lists their events with the date and how they stand: attended, r
 
 What a payer reads no longer suggests that a person must record the payment first. The return page, the thank-you page, the sign-up email and the attendee app now say that a card payment is usually confirmed within a few minutes, or that something happens once the chapter receives the payment, which also holds for a check or cash. They still say not to pay twice, and the two pages shown after a card payment say when to contact the chapter. Only the wording changes.
 
+### WP-117 Closed tickets, transferred tickets and the end of the attendee app
+
+Fixes that must be in before the attendee app is turned on. There is no migration.
+
+- A refunded, cancelled or expired ticket says "Do not admit" on the check-in desk, in the list and when its code is scanned, and has no "Attended" button. The server refuses it too. Staff can still let the person in: by setting them to attending on the guest list, or with Walk-up, which asks first.
+- "Rename" on the Registrations desk asks whether it is the same person or a different one. For a different person the ticket and the guest-list row move to the new person's own contact (matched by email, or added), and the earlier holder's guest row goes back to what it was. The earlier holder's email, form answers, emergency contact, app links and people-list entry are deleted from the ticket. It is refused when the new person already has a ticket for the event, or the ticket is already checked in. Forget still finds the name of someone who gave a ticket away.
+- The after-event purge turns the event's app off. From 30 days after the event the app cannot be turned on, so no link outlives the purge.
+
+**Done when:** a saved picture of a refunded ticket's code opens a "Do not admit" message; after a ticket is given to someone else the earlier link opens nothing and the people list shows neither person until the new one joins; the check-in desk shows the new person, also after the earlier one registers again; a spelling fix keeps the link; after the purge the purchaser cannot make a link.
+
 ### WP-119 The same email for free registrations
 
 Someone whose registration is free gets the email a payer gets, as soon as they register: the thank-you, the receipt with $0.00 as the amount, the registration, and the event's public details. Only the lines about the payment differ. It replaces the short "You're registered" message, which nobody gets any more. There is no migration.

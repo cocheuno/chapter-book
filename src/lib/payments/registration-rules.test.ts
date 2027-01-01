@@ -27,6 +27,8 @@ import {
   turnstileMode,
   type CatalogTicket,
   type RegistrationCatalog,
+  closedTicket,
+  closedTicketStops,
 } from "./registration-rules.ts";
 
 const now = new Date("2027-06-01T15:00:00.000Z");
@@ -618,5 +620,27 @@ describe("shownTextMismatch", () => {
       }),
       AGREEMENT_TEXT_UPDATED,
     );
+  });
+});
+
+describe("closedTicket", () => {
+  it("says why a ticket no longer admits anyone", () => {
+    assert.equal(closedTicket({ status: "refunded", cancelled: true }), "refunded");
+    assert.equal(closedTicket({ status: "expired", cancelled: true }), "not paid in time");
+    assert.equal(closedTicket({ status: "cancelled", cancelled: true }), "cancelled");
+    assert.equal(closedTicket({ status: "free", cancelled: true }), "cancelled");
+  });
+
+  it("leaves a good ticket open", () => {
+    for (const status of ["paid", "free", "pending"]) assert.equal(closedTicket({ status, cancelled: false }), null);
+  });
+
+  it("stops check-in unless staff have the person as attending, or they are already in", () => {
+    for (const guest of ["declined", "no_show", "no_response", null]) {
+      assert.equal(closedTicketStops("refunded", guest), true);
+      assert.equal(closedTicketStops(null, guest), false);
+    }
+    assert.equal(closedTicketStops("refunded", "attending"), false);
+    assert.equal(closedTicketStops("refunded", "attended"), false);
   });
 });

@@ -4,6 +4,7 @@ import { Gated } from "@/components/gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { listInvites, updateParticipation, walkUpCheckIn } from "@/lib/crm/actions";
+import { closedTicketStops } from "@/lib/payments/registration-rules";
 import { rememberVisit, useListHref } from "@/lib/nav/nav-store";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -49,6 +50,7 @@ function CheckInInner() {
     if (!qq) return list;
     return list.filter((p) => (p.display_name ?? "").toLowerCase().includes(qq));
   }, [data, q, ticket]);
+  const scanned = ticket ? data?.people.find((p) => p.attendeeId === ticket) : undefined;
   const attended = data?.people.filter((p) => p.guest_status === "attended").reduce((a, p) => a + p.party_size, 0) ?? 0;
 
   return (
@@ -64,11 +66,13 @@ function CheckInInner() {
       <p className="text-lg tabular-nums text-bronze">{attended} attended</p>
       {ticket ? (
         <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
-          <p className="font-medium">
+          <p className={scanned?.closedTicket ? "font-medium text-danger" : "font-medium"}>
             {!data
               ? "Looking up this ticket…"
-              : data.people.some((p) => p.attendeeId === ticket)
-                ? "Scanned ticket"
+              : scanned
+                ? scanned.closedTicket
+                  ? `Do not admit on this ticket: ${scanned.closedTicket}`
+                  : "Scanned ticket"
                 : "This ticket is not on the check-in list. It may have been cancelled, or not paid in time."}
           </p>
           <Button variant="secondary" onClick={() => void navigate({ search: {} })}>
@@ -87,7 +91,12 @@ function CheckInInner() {
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              const r = await walkUpCheckIn({ data: { eventId, displayName: walk.name, email: walk.email } });
+              const guest = { eventId, displayName: walk.name, email: walk.email };
+              let r = await walkUpCheckIn({ data: guest });
+              if (r.stopped) {
+                if (!window.confirm(`${walk.name} had a ticket: ${r.stopped}. Check them in anyway?`)) return;
+                r = await walkUpCheckIn({ data: { ...guest, admitAnyway: true } });
+              }
               toast.success(r.alreadyInvited ? "Checked in — they were already on the list." : "Checked in");
               setWalk({ name: "", email: "" });
               setShowWalk(false);
@@ -118,15 +127,24 @@ function CheckInInner() {
                   .join(" · ") || p.kind_key}
                 {p.party_size > 1 ? ` · group of ${p.party_size}` : ""}
               </p>
+              {p.closedTicket && !ticket && !closedTicketStops(p.closedTicket, p.guest_status) ? (
+                <p className="text-sm text-danger">Ticket {p.closedTicket}</p>
+              ) : null}
             </div>
             {p.consentMissing ? (
               <span className="text-sm font-medium text-danger">Do not admit: consent missing</span>
             ) : p.guest_status === "attended" ? (
               <span className="text-sm font-medium text-ok">Attended</span>
+            ) : p.closedTicket && (ticket || closedTicketStops(p.closedTicket, p.guest_status)) ? (
+              <span className="text-sm font-medium text-danger">Do not admit: ticket {p.closedTicket}</span>
             ) : (
               <Button
                 onClick={async () => {
-                  await updateParticipation({ data: { id: p.id, guestStatus: "attended" } });
+                  try {
+                    await updateParticipation({ data: { id: p.id, guestStatus: "attended" } });
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not check in");
+                  }
                   load();
                 }}
               >
