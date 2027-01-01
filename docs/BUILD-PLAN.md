@@ -1058,6 +1058,20 @@ A phone page for one event. It is off until an admin turns it on under "Attendee
 
 **Done when:** with the app off, `/p/<slug>/app` is not found and the registration page is unchanged; a scanned code shows one attendee on the check-in desk; a person who did not join, a minor and an unpaid registration are not in the people list; a replaced link stops opening.
 
+### WP-118 Attendee app, comments and photos
+
+Comments are off until an admin turns them on under "Attendee app" on the event page. Until then the app has no Comments tab. Turning them off hides them and deletes nothing. Tables are in migration 0044.
+
+- An adult with a complete registration and their own link can read and post. Others see why they cannot. Each comment shows the name on the registration.
+- A comment is for everyone or for one session. "Comments" on a session in the schedule opens that session's comments. There are no replies to one comment.
+- A comment holds up to 1,000 letters and 4 photos. Limits are in `attendee-comment-rules.ts`: 30 comments an hour and 40 photos for each person, and 600 photos for the event.
+- The phone makes each photo smaller before it is sent. The server takes only JPEG, up to 350 KB, and removes the place, time and phone details. Photos are in the database, about 200 MB at most, and open only under a private link.
+- An attendee can delete their own comment and report someone else's. A reported comment stays up until staff remove it.
+- Editors see comments on the desk, reported ones first, can search them by name or words, and can remove them. A writer whose ticket is refunded or cancelled is marked. A removed comment cannot be brought back. The activity log says who removed one, not what it said.
+- The purchaser can still open the app of everyone they registered (see WP-115), so they could post under those names.
+
+**Done when:** with comments off, the app is as it was in WP-115 and nothing can be posted; a minor and an unpaid registration cannot read comments or open a photo; a posted photo holds no location; a reported comment is first on the desk, and removing it removes its photos.
+
 ---
 
 ## Data quality and reach

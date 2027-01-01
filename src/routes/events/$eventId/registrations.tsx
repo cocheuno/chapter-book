@@ -388,7 +388,7 @@ function RegistrationsInner() {
             onClick={() => {
               if (
                 !window.confirm(
-                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links and people-list entries? The attendee app is turned off for good. Names, tickets, payments, housing nights, and signed consent names and dates stay.",
+                  "Delete, for every attendee of this event: emergency contacts, medical notes, dietary needs and allergies, accessibility needs, notes, roommate names, guardians' phone and email, and attendee app links, people-list entries, comments and photos? The attendee app is turned off for good. Names, tickets, payments, housing nights, and signed consent names and dates stay.",
                 )
               ) {
                 return;
@@ -957,7 +957,8 @@ function RegistrationCard({
                       The new person gets their own contact record: the one with this email, or a new one. The earlier
                       person's email, badge name, affiliation, dietary and accessibility needs, emergency contact and
                       other answers are removed from this ticket, so ask the new person for theirs. The earlier
-                      attendee app link stops opening, and what was written in the app is deleted.
+                      attendee app link stops opening, and what was written and shared in the app is deleted,
+                      comments and photos included.
                     </p>
                   </div>
                 ) : null}

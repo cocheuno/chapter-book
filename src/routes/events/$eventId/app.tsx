@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CommentDesk } from "@/components/comment-desk";
 import { Crumbs } from "@/components/crumbs";
 import { Gated } from "@/components/gate";
 import { Button } from "@/components/ui/button";
@@ -158,6 +159,13 @@ function AppDesk({ eventId }: { eventId: string }) {
           ) : null}
         </fieldset>
       </form>
+
+      <CommentDesk
+        eventId={eventId}
+        on={desk.commentsOn}
+        role={desk.role}
+        onChanged={async () => setDesk(await getAppDesk({ data: eventId }))}
+      />
     </div>
   );
 }

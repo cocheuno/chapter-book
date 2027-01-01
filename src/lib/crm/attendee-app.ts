@@ -7,21 +7,19 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, withTransaction } from "@/lib/db";
+import { getSql, withTransaction, type Sql } from "@/lib/db";
 import { consentDetailsPurgeOpen, eventLastDay } from "@/lib/payments/consent-rules";
 import { paymentStateLabel } from "@/lib/payments/payment-link-rules";
-import { holdLapsed } from "@/lib/payments/registration-rules";
+import { NO_LINK, firstChapterId, holdLink, openLink, requireEvent, tokenField, type AppSettings } from "./attendee-app-link";
 import {
   ABOUT_MAX,
   APP_LINKS_KEPT,
   ASK_MAX,
-  appAccess,
   appDays,
   cleanProfile,
   mapHref,
   mapUrlProblem,
   ticketUrl,
-  type AppAccess,
   type AppPerson,
   type AppProfile,
 } from "./attendee-app-rules";
@@ -35,28 +33,6 @@ import { publicOrigin } from "./page-head";
 import { readPublicPage } from "./site";
 import { qrPath } from "./ticket-qr";
 
-type Sql = Awaited<ReturnType<typeof getSql>>;
-
-const tokenField = z.string().trim().min(16).max(200);
-
-const NO_LINK = "This link does not open an app. Ask the chapter for a new one.";
-
-async function firstChapterId(sql: Sql): Promise<string | null> {
-  const rows = await sql<{ id: string }>`select id from chapters order by created_at limit 1`;
-  return rows[0]?.id ?? null;
-}
-
-async function requireEvent(sql: Sql, chapterId: string, eventId: string) {
-  const rows = await sql<{ id: string; title: string; slug: string | null; published: boolean | null }>`
-    select e.id, e.title, i.slug, i.published
-    from events e
-    left join site_items i on i.id = e.public_item_id and i.chapter_id = e.chapter_id
-    where e.id = ${eventId} and e.chapter_id = ${chapterId}
-  `;
-  if (!rows[0]) throw new Error("Event not found");
-  return rows[0];
-}
-
 /** True once the after-event purge may run. New links after it would outlive it. */
 async function appTimeOver(sql: Sql, chapterId: string, eventId: string): Promise<boolean> {
   const rows = await sql<{ starts_at: Date | string | null; ends_at: Date | string | null; timezone: string }>`
@@ -67,14 +43,6 @@ async function appTimeOver(sql: Sql, chapterId: string, eventId: string): Promis
   const lastDay = eventLastDay(event.starts_at, event.ends_at, event.timezone);
   return lastDay !== null && consentDetailsPurgeOpen(lastDay, todayIn(event.timezone));
 }
-
-type AppSettings = {
-  event_id: string;
-  slug: string | null;
-  directions: string | null;
-  parking: string | null;
-  map_url: string | null;
-};
 
 /** Everything a phone shows that is already on the public page, plus the directions. */
 async function readGuide(sql: Sql, chapterId: string, settings: AppSettings) {
@@ -109,6 +77,7 @@ async function readGuide(sql: Sql, chapterId: string, settings: AppSettings) {
     directions: settings.directions,
     parking: settings.parking,
     mapHref: mapHref(settings.map_url, page.location),
+    commentsOn: settings.comments_on,
   };
 }
 
@@ -123,7 +92,7 @@ export const getPublicApp = createServerFn({ method: "GET" })
     const chapterId = await firstChapterId(sql);
     if (!chapterId) return null;
     const rows = await sql<AppSettings>`
-      select ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url
+      select ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url, ap.comments_on
       from attendee_apps ap
       join events e on e.id = ap.event_id and e.chapter_id = ap.chapter_id
       join site_items i on i.id = e.public_item_id and i.chapter_id = ap.chapter_id
@@ -132,56 +101,6 @@ export const getPublicApp = createServerFn({ method: "GET" })
     `;
     return rows[0] ? readGuide(sql, chapterId, rows[0]) : null;
   });
-
-type Holder = AppSettings & {
-  attendee_id: string;
-  given_name: string;
-  family_name: string;
-  email: string | null;
-  is_minor: boolean;
-  code: string;
-  status: string;
-  access: AppAccess;
-};
-
-/** The attendee a private link belongs to, or null when the link opens nothing. */
-async function holderOf(sql: Sql, chapterId: string, token: string): Promise<Holder | null> {
-  const rows = await sql<
-    Omit<Holder, "access"> & { cancelled: boolean; created_at: string; hold_hours: number | string | null }
-  >`
-    select a.id as attendee_id, a.given_name, a.family_name, a.email, a.is_minor,
-           a.cancelled_at is not null as cancelled,
-           r.code, r.status, rp.hold_hours,
-           to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as created_at,
-           ap.event_id, i.slug, ap.directions, ap.parking, ap.map_url
-    from attendee_app_links l
-    join registration_attendees a on a.id = l.attendee_id and a.chapter_id = l.chapter_id
-    join registrations r on r.id = a.registration_id and r.chapter_id = a.chapter_id
-    join attendee_apps ap on ap.event_id = r.event_id and ap.chapter_id = r.chapter_id
-    join events e on e.id = r.event_id and e.chapter_id = r.chapter_id
-    left join site_items i on i.id = e.public_item_id and i.chapter_id = e.chapter_id
-    left join registration_pages rp on rp.event_id = r.event_id and rp.chapter_id = r.chapter_id
-    where l.chapter_id = ${chapterId} and l.token_hash = ${hashInviteToken(token)} and ap.enabled
-    limit 1
-  `;
-  const row = rows[0];
-  if (!row) return null;
-  const hours = row.hold_hours == null || row.hold_hours === "" ? null : Number(row.hold_hours);
-  const access = appAccess({
-    cancelled: row.cancelled,
-    status: row.status,
-    holdLapsed: holdLapsed(row.created_at, new Date(), hours),
-    isMinor: row.is_minor,
-  });
-  return access ? { ...row, access } : null;
-}
-
-async function openLink(token: string) {
-  const sql = await getSql();
-  const chapterId = await firstChapterId(sql);
-  const holder = chapterId ? await holderOf(sql, chapterId, token) : null;
-  return chapterId && holder ? { sql, chapterId, holder } : null;
-}
 
 function originNow(): string {
   return (
@@ -287,10 +206,12 @@ export const saveAppProfile = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AppProfile> => {
     const opened = await openLink(data.token);
     if (!opened) throw new Error(NO_LINK);
-    const { sql, chapterId, holder } = opened;
+    const { chapterId, holder } = opened;
     if (!holder.access.people) throw new Error("The people list opens when your registration is complete.");
     const profile = cleanProfile(data, Boolean(holder.email?.trim()));
-    await sql`
+    await withTransaction(async (tx) => {
+      await holdLink(tx, chapterId, holder.attendee_id, data.token);
+      await tx`
       insert into attendee_profiles (attendee_id, chapter_id, event_id, listed, about, ask_about, show_email, updated_at)
       values (
         ${holder.attendee_id}, ${chapterId}, ${holder.event_id}, ${profile.listed},
@@ -302,7 +223,8 @@ export const saveAppProfile = createServerFn({ method: "POST" })
         ask_about = excluded.ask_about,
         show_email = excluded.show_email,
         updated_at = now()
-    `;
+      `;
+    });
     return profile;
   });
 
@@ -310,7 +232,13 @@ export const saveAppProfile = createServerFn({ method: "POST" })
 async function issueAppLink(tx: Sql, chapterId: string, attendeeId: string, replace: boolean): Promise<string> {
   const token = newInviteToken();
   const keep = replace ? 0 : APP_LINKS_KEPT - 1;
-  await tx`select id from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId} for update`;
+  const held = await tx<{ forgotten: boolean }>`
+    select given_name = 'Removed' and family_name = 'person' as forgotten
+    from registration_attendees where id = ${attendeeId} and chapter_id = ${chapterId}
+    for update
+  `;
+  // Forget leaves this name on the registration. Nobody is there to hold a link.
+  if (!held[0] || held[0].forgotten) throw new Error("This person was removed, so there is no app link for them.");
   await tx`
     delete from attendee_app_links
     where attendee_id = ${attendeeId} and chapter_id = ${chapterId}
@@ -361,8 +289,9 @@ export const getAppDesk = createServerFn({ method: "GET" })
       directions: string | null;
       parking: string | null;
       map_url: string | null;
+      comments_on: boolean;
     }>`
-      select enabled, directions, parking, map_url from attendee_apps
+      select enabled, directions, parking, map_url, comments_on from attendee_apps
       where event_id = ${eventId} and chapter_id = ${m.chapterId}
     `;
     const counts = await sql<{ opened: number; listed: number }>`
@@ -380,6 +309,7 @@ export const getAppDesk = createServerFn({ method: "GET" })
       title: event.title,
       publicPath: event.slug && event.published ? `/p/${event.slug}/app` : null,
       enabled: rows[0]?.enabled ?? false,
+      commentsOn: rows[0]?.comments_on ?? false,
       directions: rows[0]?.directions ?? "",
       parking: rows[0]?.parking ?? "",
       mapUrl: rows[0]?.map_url ?? "",

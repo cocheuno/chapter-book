@@ -13,6 +13,7 @@ function source(name: string): string {
 const files = {
   actions: source("actions.ts"),
   app: source("attendee-app.ts"),
+  comments: source("attendee-comments.ts"),
   conference: source("conference-public.ts"),
   desk: source("registration-desk.ts"),
   emails: source("person-emails.ts"),
@@ -32,6 +33,9 @@ const covered: { name: string; file: keyof typeof files }[] = [
   { name: "saveAppDirections", file: "app" },
   { name: "setAttendeeApp", file: "app" },
   { name: "replaceAppLink", file: "app" },
+  { name: "postComment", file: "comments" },
+  { name: "setAppComments", file: "comments" },
+  { name: "removeComment", file: "comments" },
   { name: "createPerson", file: "actions" },
   { name: "updatePerson", file: "actions" },
   { name: "createOrganization", file: "actions" },

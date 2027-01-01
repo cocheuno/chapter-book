@@ -33,7 +33,7 @@ describe("attendee app privacy", () => {
   });
 
   it("shows the public app only for a published page with the app on", () => {
-    const text = section("export const getPublicApp", "type Holder");
+    const text = section("export const getPublicApp", "function originNow");
     assert.equal(text.includes("ap.enabled"), true);
     assert.equal(text.includes("i.published"), true);
     assert.equal(/registration_attendees|attendee_profiles/.test(text), false);
